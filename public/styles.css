@@ -1427,6 +1427,53 @@ button {
   text-align: center;
 }
 
+/* Pending Share Banner (WhatsApp / Android Share Sheet) */
+.share-banner {
+  margin: 8px 12px 2px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(147, 51, 234, 0.18));
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.chat-share-banner {
+  margin: 0 auto 8px;
+  max-width: 860px;
+  width: 100%;
+}
+
+.share-banner-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.share-banner-info strong {
+  font-size: 0.84rem;
+  color: #A7F3D0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.share-banner-info span {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.share-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .composer-bar,
 .recording-bar {
   display: flex;

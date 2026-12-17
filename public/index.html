@@ -48,6 +48,15 @@
           </div>
         </header>
 
+        <!-- Pending Android Share Banner (shown when user shares from WhatsApp/Gallery) -->
+        <div id="shareBannerSidebar" class="share-banner hidden">
+          <div class="share-banner-info">
+            <strong id="shareBannerTitle">جاهز للنقل عبر ناقل</strong>
+            <span id="shareBannerSub">اختر الجهاز أو المحادثة لإرسال الملفات فوراً</span>
+          </div>
+          <button id="cancelShareSidebarBtn" type="button" class="btn-mini danger">إلغاء</button>
+        </div>
+
         <!-- Clean Search Bar -->
         <div class="search-bar-wrap">
           <div class="search-input-box">
@@ -330,6 +339,17 @@
 
         <!-- Composer Bar -->
         <footer class="composer-wrapper">
+          <div id="shareBannerChat" class="share-banner chat-share-banner hidden">
+            <div class="share-banner-info">
+              <strong id="shareChatTitle">ملفات مشارَكة جاهزة للإرسال</strong>
+              <span id="shareChatSub">اضغط «إرسال الآن» لنقلها مباشرة عبر P2P</span>
+            </div>
+            <div class="share-banner-actions">
+              <button id="sendShareNowBtn" type="button" class="btn-primary btn-sm">إرسال الآن</button>
+              <button id="cancelShareChatBtn" type="button" class="btn-mini danger">إلغاء</button>
+            </div>
+          </div>
+
           <div id="offlineBanner" class="offline-banner hidden">
             <span>الاتصال المباشر P2P غير نشط حالياً. يمكنك تصفح الرسائل السابقة أو الضغط على «اتصال P2P».</span>
           </div>

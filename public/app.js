@@ -26,6 +26,8 @@
     savedContacts: [], // from IndexedDB
     activeTab: 'chats', // 'chats' | 'nearby'
     searchQuery: '',
+    pendingShare: null, // { text, files: [{id, name, mimeType, size}] }
+    shareTargetPeerId: null,
     activePeerId: null,
     sessions: new Map(), // peerId -> PeerSession
     pendingRequestsQueue: [],
@@ -48,6 +50,15 @@
     openManualConnectBtn: document.getElementById('openManualConnectBtn'),
     openProfileBtn: document.getElementById('openProfileBtn'),
     topBarAvatar: document.getElementById('topBarAvatar'),
+    shareBannerSidebar: document.getElementById('shareBannerSidebar'),
+    shareBannerTitle: document.getElementById('shareBannerTitle'),
+    shareBannerSub: document.getElementById('shareBannerSub'),
+    cancelShareSidebarBtn: document.getElementById('cancelShareSidebarBtn'),
+    shareBannerChat: document.getElementById('shareBannerChat'),
+    shareChatTitle: document.getElementById('shareChatTitle'),
+    shareChatSub: document.getElementById('shareChatSub'),
+    sendShareNowBtn: document.getElementById('sendShareNowBtn'),
+    cancelShareChatBtn: document.getElementById('cancelShareChatBtn'),
     searchInput: document.getElementById('searchInput'),
     chatsTabPanel: document.getElementById('chatsTabPanel'),
     nearbyTabPanel: document.getElementById('nearbyTabPanel'),
@@ -663,6 +674,10 @@
       renderSidebar();
       updateActiveChatHeader();
       showToast(`تم إنشاء اتصال P2P مباشر مع ${resolvePeerDisplayName(session.peerId)}`, 'success');
+
+      if (state.pendingShare && state.shareTargetPeerId === session.peerId && state.activePeerId === session.peerId) {
+        await sendPendingShareToActivePeer();
+      }
     };
 
     dc.onclose = () => {
@@ -776,19 +791,19 @@
     return session;
   }
 
-  async function sendTextMessage() {
-    const text = el.messageInput.value.trim();
-    if (!text) return;
+  async function sendTextString(text) {
+    const cleaned = String(text || '').trim();
+    if (!cleaned) return false;
 
     const session = ensureActiveDataChannel();
-    if (!session) return;
+    if (!session) return false;
 
     const msgId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const timestamp = Date.now();
     const payload = {
       type: 'text',
       id: msgId,
-      text,
+      text: cleaned,
       timestamp,
     };
 
@@ -796,19 +811,15 @@
       session.dc.send(JSON.stringify(payload));
     } catch (err) {
       showToast('تعذر إرسال الرسالة عبر القناة المباشرة', 'warning');
-      return;
+      return false;
     }
-
-    el.messageInput.value = '';
-    autoResizeTextarea();
-    updateComposerActionButton();
 
     const record = {
       id: msgId,
       peerId: session.peerId,
       sender: 'me',
       type: 'text',
-      text,
+      text: cleaned,
       timestamp,
     };
 
@@ -816,7 +827,7 @@
     await LocalDropDB.upsertContact({
       peerId: session.peerId,
       name: resolvePeerDisplayName(session.peerId),
-      lastMessage: text,
+      lastMessage: cleaned,
       lastMessageTime: timestamp,
       unreadCount: 0,
       updatedAt: timestamp,
@@ -824,6 +835,17 @@
     await refreshSavedContacts();
     appendMessageBubble(record);
     scrollToBottom();
+    return true;
+  }
+
+  async function sendTextMessage() {
+    const text = el.messageInput.value.trim();
+    if (!text) return;
+    const ok = await sendTextString(text);
+    if (!ok) return;
+    el.messageInput.value = '';
+    autoResizeTextarea();
+    updateComposerActionButton();
   }
 
   function waitForLowBuffer(dc) {
@@ -1367,7 +1389,16 @@
             </div>
           </div>
         `;
-        btn.addEventListener('click', () => initiateConnection(peer.deviceId, peer.name));
+        btn.addEventListener('click', async () => {
+          if (state.pendingShare) {
+            state.shareTargetPeerId = peer.deviceId;
+          }
+          await initiateConnection(peer.deviceId, peer.name);
+          const s = state.sessions.get(peer.deviceId);
+          if (state.pendingShare && s && s.state === 'connected') {
+            await sendPendingShareToActivePeer();
+          }
+        });
         el.onlinePeersList.appendChild(btn);
       }
     }
@@ -1431,7 +1462,18 @@
             </div>
           </div>
         `;
-        btn.addEventListener('click', () => openChat(contact.peerId));
+        btn.addEventListener('click', async () => {
+          if (state.pendingShare) {
+            state.shareTargetPeerId = contact.peerId;
+            await initiateConnection(contact.peerId, contact.name);
+            const s = state.sessions.get(contact.peerId);
+            if (s && s.state === 'connected') {
+              await sendPendingShareToActivePeer();
+            }
+          } else {
+            await openChat(contact.peerId);
+          }
+        });
         el.savedChatsList.appendChild(btn);
       }
     }
@@ -1490,6 +1532,7 @@
     const trusted = await LocalDropDB.isTrusted(peerId);
     el.trustToggleBtn.classList.toggle('trusted', trusted);
     el.trustToggleLabel.textContent = trusted ? 'موثوق' : 'غير موثوق';
+    updatePendingShareUI();
   }
 
   async function renderMessages(peerId) {
@@ -1695,6 +1738,114 @@
     reader.readAsDataURL(blob);
   }
 
+  function updatePendingShareUI() {
+    const share = state.pendingShare;
+    if (!share) {
+      el.shareBannerSidebar.classList.add('hidden');
+      el.shareBannerChat.classList.add('hidden');
+      return;
+    }
+
+    const fileCount = (share.files || []).length;
+    let summary = '';
+    if (fileCount === 1) {
+      summary = `جاهز للنقل: ${share.files[0].name} (${formatBytes(share.files[0].size)})`;
+    } else if (fileCount > 1) {
+      const totalBytes = share.files.reduce((sum, f) => sum + (f.size || 0), 0);
+      summary = `جاهز للنقل: ${fileCount} ملفات (${formatBytes(totalBytes)})`;
+    } else if (share.text) {
+      const snippet = share.text.length > 36 ? share.text.slice(0, 36) + '...' : share.text;
+      summary = `نص جاهز للنقل: «${snippet}»`;
+    }
+
+    el.shareBannerTitle.textContent = summary || 'جاهز للنقل عبر ناقل';
+    el.shareBannerSub.textContent = 'اختر جهازاً من القائمة لإرسال المحتوى فوراً';
+    el.shareChatTitle.textContent = summary || 'ملفات مشارَكة جاهزة للإرسال';
+
+    const session = state.activePeerId ? state.sessions.get(state.activePeerId) : null;
+    const isConnected = session && session.state === 'connected';
+    el.shareChatSub.textContent = isConnected
+      ? 'اضغط «إرسال الآن» لنقلها مباشرة عبر P2P'
+      : 'اضغط «اتصال P2P» أولاً ثم «إرسال الآن»';
+
+    el.shareBannerSidebar.classList.remove('hidden');
+    el.shareBannerChat.classList.remove('hidden');
+  }
+
+  function clearPendingShareState() {
+    state.pendingShare = null;
+    state.shareTargetPeerId = null;
+    updatePendingShareUI();
+    if (isAndroidApk && window.AndroidBridge.clearPendingShare) {
+      window.AndroidBridge.clearPendingShare();
+    }
+  }
+
+  function checkPendingAndroidShare() {
+    if (!isAndroidApk || !window.AndroidBridge.getPendingShareJson) return;
+    try {
+      const raw = window.AndroidBridge.getPendingShareJson();
+      const parsed = JSON.parse(raw || '{}');
+      const files = Array.isArray(parsed.files) ? parsed.files : [];
+      const text = String(parsed.text || '').trim();
+      if (files.length === 0 && !text) return;
+
+      state.pendingShare = { text, files };
+      state.shareTargetPeerId = null;
+      updatePendingShareUI();
+
+      // Guide user straight to Nearby devices if not already inside a chat
+      if (!el.app.classList.contains('mobile-chat-open')) {
+        switchTab('nearby');
+      }
+      showToast('تم استلام الملفات للمشاركة — اختر الجهاز للإرسال', 'success', 4000);
+    } catch (err) {
+      console.warn('Share parse error:', err);
+    }
+  }
+
+  async function sendPendingShareToActivePeer() {
+    const share = state.pendingShare;
+    if (!share) return;
+
+    const session = ensureActiveDataChannel();
+    if (!session) return;
+
+    state.pendingShare = null;
+    state.shareTargetPeerId = null;
+    updatePendingShareUI();
+
+    try {
+      if (share.files && share.files.length > 0) {
+        for (const f of share.files) {
+          const res = await fetch(`/__shared/${encodeURIComponent(f.id)}`);
+          if (!res.ok) throw new Error('Shared file unavailable');
+          const blob = await res.blob();
+          const mimeType = f.mimeType || blob.type || 'application/octet-stream';
+          const isImage = mimeType.startsWith('image/');
+          await sendBinaryFile(blob, {
+            name: f.name || 'shared-file',
+            mimeType,
+            category: isImage ? 'image' : 'file',
+          });
+        }
+      } else if (share.text) {
+        await sendTextString(share.text);
+      }
+    } catch (err) {
+      console.error('Send shared error:', err);
+      showToast('حدث خطأ أثناء إرسال الملفات المشارَكة', 'warning');
+    } finally {
+      if (isAndroidApk && window.AndroidBridge.clearPendingShare) {
+        window.AndroidBridge.clearPendingShare();
+      }
+    }
+  }
+
+  window.onAndroidShareReceived = function () {
+    checkPendingAndroidShare();
+  };
+
   function openServerConfigModal() {
     el.serverUrlInput.value = state.serverUrl || '';
     el.scanStatusHint.classList.add('hidden');
@@ -1848,6 +1999,11 @@
     el.navProfileBtn.addEventListener('click', openProfileDrawer);
     el.openProfileBtn.addEventListener('click', openProfileDrawer);
     el.closeProfileBtn.addEventListener('click', closeProfileDrawer);
+
+    // Pending Share Banner controls
+    el.cancelShareSidebarBtn.addEventListener('click', clearPendingShareState);
+    el.cancelShareChatBtn.addEventListener('click', clearPendingShareState);
+    el.sendShareNowBtn.addEventListener('click', sendPendingShareToActivePeer);
 
     // Search filter
     el.searchInput.addEventListener('input', () => {
@@ -2106,6 +2262,7 @@
         updateWsStatus('connecting', 'جاري البحث عن خادم الكمبيوتر على الواي فاي...');
         startAndroidLanScan();
       }
+      checkPendingAndroidShare();
     } else {
       registerServiceWorker();
       connectSignaling();

@@ -8,16 +8,19 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
+import android.webkit.MimeTypeMap;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -29,9 +32,13 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -49,6 +56,8 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -62,9 +71,29 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE_CHOOSER = 1001;
     private static final int REQ_AUDIO_PERMISSION = 1002;
 
+    private static class SharedItem {
+        final String id;
+        final String name;
+        final String mimeType;
+        final long size;
+        final File file;
+
+        SharedItem(String id, String name, String mimeType, long size, File file) {
+            this.id = id;
+            this.name = name;
+            this.mimeType = mimeType;
+            this.size = size;
+            this.file = file;
+        }
+    }
+
     private WebView webView;
     private ValueCallback<Uri[]> fileChooserCallback;
     private PermissionRequest pendingWebPermission;
+
+    private final Map<String, SharedItem> sharedFilesMap = new ConcurrentHashMap<>();
+    private final List<SharedItem> pendingSharedFiles = Collections.synchronizedList(new ArrayList<>());
+    private volatile String pendingSharedText = "";
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -72,11 +101,11 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#0A0A0A"));
+        root.setBackgroundColor(Color.parseColor("#0A0B0E"));
         root.setFitsSystemWindows(true);
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#0A0A0A"));
+        webView.setBackgroundColor(Color.parseColor("#0A0B0E"));
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         root.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -103,7 +132,11 @@ public class MainActivity extends Activity {
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (uri != null && APP_HOST.equals(uri.getHost()) && uri.getPort() == APP_PORT) {
-                    return serveLocalAsset(uri.getPath());
+                    String reqPath = uri.getPath();
+                    if (reqPath != null && reqPath.startsWith("/__shared/")) {
+                        return serveSharedFile(reqPath.substring("/__shared/".length()));
+                    }
+                    return serveLocalAsset(reqPath);
                 }
                 return super.shouldInterceptRequest(view, request);
             }
@@ -179,7 +212,162 @@ public class MainActivity extends Activity {
             }
         });
 
+        handleIncomingShareIntent(getIntent());
         webView.loadUrl(APP_ORIGIN + "/index.html");
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingShareIntent(intent);
+    }
+
+    private void handleIncomingShareIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            return;
+        }
+
+        final String intentType = intent.getType();
+        final String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
+        final List<Uri> uris = new ArrayList<>();
+
+        if (Intent.ACTION_SEND.equals(action)) {
+            Uri singleUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (singleUri != null) {
+                uris.add(singleUri);
+            }
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            ArrayList<Uri> multiUris = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (multiUris != null) {
+                uris.addAll(multiUris);
+            }
+        }
+
+        // Also check ClipData fallback for apps that attach URIs via ClipData
+        if (uris.isEmpty() && intent.getClipData() != null) {
+            ClipData clip = intent.getClipData();
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri u = clip.getItemAt(i).getUri();
+                if (u != null) uris.add(u);
+            }
+        }
+
+        if (uris.isEmpty() && (sharedText == null || sharedText.trim().isEmpty())) {
+            return;
+        }
+
+        new Thread(() -> {
+            clearPendingShareInternal();
+
+            if (uris.isEmpty()) {
+                pendingSharedText = sharedText != null ? sharedText.trim() : "";
+            } else {
+                File cacheDir = new File(getCacheDir(), "shared");
+                if (!cacheDir.exists()) cacheDir.mkdirs();
+
+                for (Uri uri : uris) {
+                    SharedItem item = copySharedUriToCache(uri, intentType, cacheDir);
+                    if (item != null) {
+                        sharedFilesMap.put(item.id, item);
+                        pendingSharedFiles.add(item);
+                    }
+                }
+                if (sharedText != null && !sharedText.trim().isEmpty() && pendingSharedFiles.isEmpty()) {
+                    pendingSharedText = sharedText.trim();
+                }
+            }
+
+            runOnUiThread(() -> {
+                if (webView != null) {
+                    webView.evaluateJavascript(
+                            "window.onAndroidShareReceived && window.onAndroidShareReceived()",
+                            null
+                    );
+                }
+            });
+        }, "ShareIntake").start();
+    }
+
+    private SharedItem copySharedUriToCache(Uri uri, String fallbackMime, File cacheDir) {
+        try {
+            ContentResolver resolver = getContentResolver();
+            String mime = resolver.getType(uri);
+            if (mime == null || mime.trim().isEmpty() || "*/*".equals(mime)) {
+                mime = (fallbackMime != null && !"*/*".equals(fallbackMime))
+                        ? fallbackMime
+                        : "application/octet-stream";
+            }
+
+            String displayName = null;
+            try (Cursor cursor = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (nameIdx >= 0) {
+                        displayName = cursor.getString(nameIdx);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+
+            if (displayName == null || displayName.trim().isEmpty()) {
+                String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+                if (ext == null || ext.isEmpty()) ext = "bin";
+                displayName = "shared-" + System.currentTimeMillis() + "." + ext;
+            }
+
+            String id = UUID.randomUUID().toString().replace("-", "");
+            File outFile = new File(cacheDir, id);
+
+            long written = 0;
+            try (InputStream in = resolver.openInputStream(uri);
+                 FileOutputStream out = new FileOutputStream(outFile)) {
+                if (in == null) return null;
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                    written += n;
+                }
+            }
+
+            return new SharedItem(id, displayName, mime, written, outFile);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void clearPendingShareInternal() {
+        pendingSharedText = "";
+        synchronized (pendingSharedFiles) {
+            for (SharedItem item : pendingSharedFiles) {
+                if (item.file != null && item.file.exists()) {
+                    item.file.delete();
+                }
+            }
+            pendingSharedFiles.clear();
+        }
+        sharedFilesMap.clear();
+    }
+
+    private WebResourceResponse serveSharedFile(String id) {
+        SharedItem item = sharedFilesMap.get(id);
+        if (item == null || item.file == null || !item.file.exists()) {
+            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+                    Collections.emptyMap(), new ByteArrayInputStream("Not Found".getBytes(StandardCharsets.UTF_8)));
+        }
+        try {
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "no-store");
+            headers.put("Access-Control-Allow-Origin", "*");
+            headers.put("Content-Length", String.valueOf(item.file.length()));
+            return new WebResourceResponse(item.mimeType, null, 200, "OK", headers, new FileInputStream(item.file));
+        } catch (IOException e) {
+            return new WebResourceResponse("text/plain", "UTF-8", 500, "Error",
+                    Collections.emptyMap(), new ByteArrayInputStream("Read error".getBytes(StandardCharsets.UTF_8)));
+        }
     }
 
     private WebResourceResponse serveLocalAsset(String rawPath) {
@@ -281,6 +469,34 @@ public class MainActivity extends Activity {
     }
 
     private class AndroidBridge {
+        @JavascriptInterface
+        public String getPendingShareJson() {
+            try {
+                JSONObject root = new JSONObject();
+                root.put("text", pendingSharedText != null ? pendingSharedText : "");
+                JSONArray arr = new JSONArray();
+                synchronized (pendingSharedFiles) {
+                    for (SharedItem item : pendingSharedFiles) {
+                        JSONObject o = new JSONObject();
+                        o.put("id", item.id);
+                        o.put("name", item.name);
+                        o.put("mimeType", item.mimeType);
+                        o.put("size", item.size);
+                        arr.put(o);
+                    }
+                }
+                root.put("files", arr);
+                return root.toString();
+            } catch (Exception e) {
+                return "{\"text\":\"\",\"files\":[]}";
+            }
+        }
+
+        @JavascriptInterface
+        public void clearPendingShare() {
+            new Thread(MainActivity.this::clearPendingShareInternal, "ShareClear").start();
+        }
+
         @JavascriptInterface
         public void scanLanForServer() {
             new Thread(() -> {
