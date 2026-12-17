@@ -1295,6 +1295,20 @@ button {
   white-space: pre-wrap;
 }
 
+.msg-link {
+  color: #6EE7B7;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  word-break: break-all;
+  direction: ltr;
+  unicode-bidi: embed;
+  transition: color 0.15s;
+}
+
+.msg-link:hover {
+  color: #A7F3D0;
+}
+
 .msg-meta {
   display: flex;
   align-items: center;

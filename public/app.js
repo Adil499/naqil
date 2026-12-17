@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.3.0';
-  const APP_VERSION_CODE = 7;
+  const APP_VERSION = '1.3.1';
+  const APP_VERSION_CODE = 8;
   const UPDATE_MANIFEST_URLS = [
     'https://adil499.github.io/naqil/version.json',
     'https://raw.githubusercontent.com/Adil499/naqil/main/docs/version.json',
@@ -1664,6 +1664,50 @@
     el.messagesList.appendChild(buildMessageRow(msg));
   }
 
+  function renderLinkifiedText(container, text) {
+    const str = String(text || '');
+    const urlRegex = /((?:https?:\/\/|www\.)[^\s<>"']+)/gi;
+    let lastIndex = 0;
+    let match;
+
+    while ((match = urlRegex.exec(str)) !== null) {
+      if (match.index > lastIndex) {
+        container.appendChild(document.createTextNode(str.slice(lastIndex, match.index)));
+      }
+
+      let rawUrl = match[0];
+      let trailing = '';
+      while (/[.,!?;:)\]]$/.test(rawUrl)) {
+        trailing = rawUrl.slice(-1) + trailing;
+        rawUrl = rawUrl.slice(0, -1);
+      }
+
+      const href = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+      const a = document.createElement('a');
+      a.className = 'msg-link';
+      a.href = href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = rawUrl;
+      if (isAndroidApk && window.AndroidBridge.openExternalUrl) {
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          window.AndroidBridge.openExternalUrl(href);
+        });
+      }
+      container.appendChild(a);
+
+      if (trailing) {
+        container.appendChild(document.createTextNode(trailing));
+      }
+      lastIndex = match.index + match[0].length;
+    }
+
+    if (lastIndex < str.length) {
+      container.appendChild(document.createTextNode(str.slice(lastIndex)));
+    }
+  }
+
   function buildMessageRow(msg) {
     const row = document.createElement('div');
     row.className = `msg-row ${msg.sender === 'me' ? 'me' : 'peer'}`;
@@ -1674,7 +1718,7 @@
     if (msg.type === 'text') {
       const textEl = document.createElement('div');
       textEl.className = 'msg-text';
-      textEl.textContent = msg.text;
+      renderLinkifiedText(textEl, msg.text);
       bubble.appendChild(textEl);
     } else if (msg.type === 'image' && msg.blob) {
       const blobUrl = createTrackedBlobUrl(msg.blob);

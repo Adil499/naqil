@@ -1,8 +1,8 @@
 {
-  "version": "1.3.0",
-  "versionCode": 7,
+  "version": "1.3.1",
+  "versionCode": 8,
   "releasedAt": "2026-12-17",
-  "notes": "إضافة نظام التحديثات الذكي داخل التطبيق: فحص تلقائي بالخلفية مع إشعار فوري وزر «البحث عن تحديثات» في الإعدادات.",
+  "notes": "فتح الروابط مباشرة بالضغط عليها داخل المحادثة (على الجوال والكمبيوتر)، وتحديث أيقونة شريط نافذة الكمبيوتر بالشعار الجديد.",
   "apkUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.apk",
   "exeUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.exe",
   "pageUrl": "https://adil499.github.io/naqil/"
