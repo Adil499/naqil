@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0A0B0E" />
+  <title>تحميل تطبيق ناقل (Naqil) — نقل ومراسلة محلية مشفّرة</title>
+  <meta name="description" content="حمّل تطبيق ناقل مجاناً — أسرع تطبيق عربي للمراسلة ونقل الصور والفيديوهات والملفات الكبيرة مباشرة بين الجوال والكمبيوتر عبر الواي فاي بتشفير P2P." />
+  <meta property="og:title" content="تحميل تطبيق ناقل (Naqil) للأندرويد والكمبيوتر" />
+  <meta property="og:description" content="مراسلة ونقل ملفات محلي فائق السرعة ومشفّر 100% بدون خادم وسيط — يدعم المشاركة المباشرة من واتساب." />
+  <meta property="og:image" content="https://adil499.github.io/naqil/images/logo.png" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/png" href="./images/logo.png" />
+  <style>
+    :root {
+      --bg: #0A0B0E;
+      --panel: #12141A;
+      --panel-2: #181B24;
+      --border: #242834;
+      --green: #10B981;
+      --green-strong: #00C853;
+      --purple: #9333EA;
+      --grad: linear-gradient(135deg, #10B981 0%, #7C3AED 100%);
+      --text: #F3F4F6;
+      --muted: #9CA3AF;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, "Noto Sans Arabic", sans-serif;
+      line-height: 1.65;
+      background-image:
+        radial-gradient(circle at 80% 0%, rgba(16, 185, 129, 0.14), transparent 40%),
+        radial-gradient(circle at 20% 15%, rgba(147, 51, 234, 0.14), transparent 42%);
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 28px 18px 60px;
+    }
+
+    /* Hero Card */
+    .hero {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 36px 24px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    }
+
+    .logo-wrap {
+      width: 96px;
+      height: 96px;
+      border-radius: 24px;
+      filter: drop-shadow(0 10px 28px rgba(16, 185, 129, 0.28));
+    }
+
+    .logo-wrap img {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 5px 14px;
+      border-radius: 99px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6EE7B7;
+    }
+
+    .hero h1 {
+      font-size: clamp(1.8rem, 4.5vw, 2.5rem);
+      font-weight: 900;
+      letter-spacing: -0.02em;
+    }
+
+    .hero p {
+      max-width: 600px;
+      color: var(--muted);
+      font-size: 1rem;
+    }
+
+    .cta-group {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      width: 100%;
+      margin-top: 8px;
+    }
+
+    .btn-download {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 15px 28px;
+      border-radius: 16px;
+      font-size: 1.02rem;
+      font-weight: 800;
+      text-decoration: none;
+      color: #FFFFFF;
+      background: var(--grad);
+      box-shadow: 0 10px 30px rgba(16, 185, 129, 0.3);
+      transition: transform 0.15s, opacity 0.15s;
+      min-width: 270px;
+    }
+
+    .btn-download:hover {
+      opacity: 0.94;
+      transform: translateY(-2px);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      padding: 15px 22px;
+      border-radius: 16px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      text-decoration: none;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      transition: border-color 0.15s, background 0.15s;
+      min-width: 220px;
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--green);
+      background: rgba(16, 185, 129, 0.1);
+    }
+
+    .meta-notes {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* Section Headings */
+    .section {
+      margin-top: 34px;
+    }
+
+    .section-title {
+      font-size: 1.25rem;
+      font-weight: 800;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .section-title::before {
+      content: "";
+      width: 5px;
+      height: 22px;
+      border-radius: 99px;
+      background: var(--grad);
+      display: inline-block;
+    }
+
+    /* Features Grid */
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .card-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(16, 185, 129, 0.12);
+      color: #6EE7B7;
+      margin-bottom: 2px;
+    }
+
+    .card-icon.purple {
+      background: rgba(147, 51, 234, 0.15);
+      color: #D8B4FE;
+    }
+
+    .card h3 {
+      font-size: 0.98rem;
+      font-weight: 800;
+    }
+
+    .card p {
+      font-size: 0.85rem;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    /* Simple Install Steps */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+
+    .step-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .step-num {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--grad);
+      color: #fff;
+      font-weight: 900;
+      font-size: 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .step-card h3 {
+      font-size: 0.95rem;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+
+    .step-card p {
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .tip-box {
+      margin-top: 14px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: rgba(245, 158, 11, 0.09);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: #FDE68A;
+      font-size: 0.84rem;
+    }
+
+    /* Preview Gallery */
+    .preview-img {
+      width: 100%;
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      display: block;
+      margin-top: 12px;
+    }
+
+    footer {
+      margin-top: 44px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.82rem;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+    }
+
+    @media (max-width: 640px) {
+      .container { padding: 18px 14px 48px; }
+      .hero { padding: 26px 16px; border-radius: 20px; }
+      .btn-download, .btn-secondary { width: 100%; min-width: 0; padding: 14px 16px; font-size: 0.96rem; }
+      .grid-4, .steps-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <section class="hero">
+      <div class="logo-wrap">
+        <img src="./images/logo.png" alt="شعار تطبيق ناقل" />
+      </div>
+      <div class="version-pill">الإصدار 1.2.0 • مجاني ومفتوح المصدر • آمن 100%</div>
+      <h1>حمّل تطبيق ناقل (Naqil)</h1>
+      <p>
+        أسرع طريقة للمراسلة ونقل الصور والفيديوهات والملفات الكبيرة مباشرة بين جوالك وكمبيوترك عبر الواي فاي —
+        بتشفير كامل من جهاز لجهاز بدون خادم وسيط وبدون استهلاك إنترنت.
+      </p>
+
+      <div class="cta-group">
+        <a
+          class="btn-download"
+          href="https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.apk"
+          download="Naqil.apk"
+        >
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.3">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>تحميل تطبيق الأندرويد الآن (APK)</span>
+        </a>
+
+        <a
+          class="btn-secondary"
+          href="https://github.com/Adil499/naqil/archive/refs/heads/main.zip"
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+            <line x1="8" y1="21" x2="16" y2="21"></line>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+          </svg>
+          <span>تحميل نسخة الكمبيوتر (Windows)</span>
+        </a>
+      </div>
+
+      <div class="meta-notes">
+        <span>حجم خفيف جداً: 333 KB</span>
+        <span>•</span>
+        <span>يدعم أندرويد 7 وما فوق</span>
+        <span>•</span>
+        <span>مشاركة مباشرة من واتساب</span>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">لماذا تطبيق ناقل؟</h2>
+      <div class="grid-4">
+        <div class="card">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            </svg>
+          </div>
+          <h3>تشفير مباشر وآمن 100%</h3>
+          <p>تنتقل رسائلك وصورك وملفاتك عبر قناة WebRTC DTLS مشفّرة مباشرة بين أجهزتك بدون المرور بأي خادم خارجي.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-icon purple">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+            </svg>
+          </div>
+          <h3>سرعة الواي فاي الكاملة</h3>
+          <p>نقل الصور والفيديوهات والملفات الكبيرة مباشرة عبر الراوتر المحلي بسرعة عالية وبدون استهلاك باقة الإنترنت.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+          </div>
+          <h3>مشاركة فورية من واتساب</h3>
+          <p>اضغط «مشاركة» على أي صورة أو ملف في واتساب أو المعرض واختر «نقل عبر ناقل» ليصل فوراً لجهازك الآخر.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-icon purple">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+              <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+              <line x1="12" y1="20" x2="12.01" y2="20"></line>
+            </svg>
+          </div>
+          <h3>اكتشاف تلقائي للأجهزة</h3>
+          <p>يتعرف التطبيق تلقائياً على الكمبيوتر والهواتف المتصلة بنفس شبكة الواي فاي بضغطة زر واحدة.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">طريقة التثبيت في 3 خطوات بسيطة</h2>
+      <div class="steps-grid">
+        <div class="step-card">
+          <div class="step-num">1</div>
+          <div>
+            <h3>اضغط زر التحميل بالأعلى</h3>
+            <p>سينزل ملف <strong>Naqil.apk</strong> على هاتفك خلال ثانية واحدة فقط.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">2</div>
+          <div>
+            <h3>افتح الملف واضغط تثبيت</h3>
+            <p>اسمح بالتثبيت من المتصفح إذا طُلب منك، ثم اضغط <strong>تثبيت (Install)</strong>.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">3</div>
+          <div>
+            <h3>ابدأ النقل فوراً</h3>
+            <p>افتح تطبيق <strong>ناقل</strong> على نفس الواي فاي واختر جهازك من تبويب «الأجهزة القريبة».</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="tip-box">
+        <strong>ملاحظة:</strong> إذا ظهرت رسالة تنبيه من Google Play Protect لأن التطبيق مباشر وخارج المتجر، اضغط <strong>«مزيد من التفاصيل» ← «التثبيت على أي حال»</strong>. التطبيق مفتوح المصدر ومشفّر بالكامل.
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">معاينة التطبيق والأمان</h2>
+      <img class="preview-img" src="./images/desktop-preview.png" alt="واجهة تطبيق ناقل" loading="lazy" />
+      <img class="preview-img" src="./images/security-architecture.png" alt="آلية التشفير والأمان في ناقل" loading="lazy" />
+    </section>
+
+    <footer>
+      تطبيق ناقل (Naqil) — مراسلة ونقل ملفات محلي ومشفّر بالكامل P2P
+    </footer>
+  </div>
+</body>
+</html>
