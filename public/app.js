@@ -1,6 +1,13 @@
 (function () {
   'use strict';
 
+  const APP_VERSION = '1.3.0';
+  const APP_VERSION_CODE = 7;
+  const UPDATE_MANIFEST_URLS = [
+    'https://adil499.github.io/naqil/version.json',
+    'https://raw.githubusercontent.com/Adil499/naqil/main/docs/version.json',
+  ];
+
   const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
   const CHUNK_SIZE = 16384; // 16KB
   const BUFFER_LOW_THRESHOLD = 65536; // 64KB
@@ -28,6 +35,7 @@
     searchQuery: '',
     pendingShare: null, // { text, files: [{id, name, mimeType, size}] }
     shareTargetPeerId: null,
+    availableUpdate: null,
     activePeerId: null,
     sessions: new Map(), // peerId -> PeerSession
     pendingRequestsQueue: [],
@@ -50,6 +58,22 @@
     openManualConnectBtn: document.getElementById('openManualConnectBtn'),
     openProfileBtn: document.getElementById('openProfileBtn'),
     topBarAvatar: document.getElementById('topBarAvatar'),
+    updateBanner: document.getElementById('updateBanner'),
+    updateBannerTitle: document.getElementById('updateBannerTitle'),
+    updateBannerSub: document.getElementById('updateBannerSub'),
+    openUpdateModalFromBannerBtn: document.getElementById('openUpdateModalFromBannerBtn'),
+    settingsUpdateDot: document.getElementById('settingsUpdateDot'),
+    currentVersionPill: document.getElementById('currentVersionPill'),
+    checkUpdatesBtn: document.getElementById('checkUpdatesBtn'),
+    checkUpdatesLabel: document.getElementById('checkUpdatesLabel'),
+    updateStatusHint: document.getElementById('updateStatusHint'),
+    updateModal: document.getElementById('updateModal'),
+    closeUpdateModalBtn: document.getElementById('closeUpdateModalBtn'),
+    updateOldVer: document.getElementById('updateOldVer'),
+    updateNewVer: document.getElementById('updateNewVer'),
+    updateNotesText: document.getElementById('updateNotesText'),
+    downloadUpdateNowBtn: document.getElementById('downloadUpdateNowBtn'),
+    dismissUpdateBtn: document.getElementById('dismissUpdateBtn'),
     shareBannerSidebar: document.getElementById('shareBannerSidebar'),
     shareBannerTitle: document.getElementById('shareBannerTitle'),
     shareBannerSub: document.getElementById('shareBannerSub'),
@@ -1968,6 +1992,10 @@
       closeLightbox();
       return true;
     }
+    if (!el.updateModal.classList.contains('hidden')) {
+      closeUpdateModal();
+      return true;
+    }
     if (!el.manualConnectModal.classList.contains('hidden')) {
       closeManualConnectModal();
       return true;
@@ -2032,6 +2060,98 @@
     }
   }
 
+  function openUpdateModal(info) {
+    if (!info) return;
+    el.updateOldVer.textContent = `v${APP_VERSION}`;
+    el.updateNewVer.textContent = `v${info.version}`;
+    el.updateNotesText.textContent = info.notes || 'يتوفر إصدار جديد بتحسينات وإصلاحات لتطبيق ناقل.';
+    el.updateModal.classList.remove('hidden');
+  }
+
+  function closeUpdateModal() {
+    el.updateModal.classList.add('hidden');
+  }
+
+  function triggerUpdateDownload() {
+    const info = state.availableUpdate;
+    if (!info) return;
+
+    const ua = navigator.userAgent || '';
+    let targetUrl = info.pageUrl || 'https://adil499.github.io/naqil/';
+    if (isAndroidApk || /Android/i.test(ua)) {
+      targetUrl = info.apkUrl || targetUrl;
+    } else if (/Windows/i.test(ua)) {
+      targetUrl = info.exeUrl || targetUrl;
+    }
+
+    closeUpdateModal();
+
+    if (isAndroidApk && window.AndroidBridge.openExternalUrl) {
+      window.AndroidBridge.openExternalUrl(targetUrl);
+      showToast('جاري تحميل التحديث — اضغط على الملف بعد اكتمال التحميل للتثبيت', 'success', 5000);
+    } else {
+      window.open(targetUrl, '_blank', 'noopener');
+      showToast('بدأ تحميل الإصدار الجديد من ناقل', 'success');
+    }
+  }
+
+  async function fetchRemoteVersionInfo() {
+    const bust = Date.now();
+    for (const baseUrl of UPDATE_MANIFEST_URLS) {
+      try {
+        const res = await fetch(`${baseUrl}?t=${bust}`, { cache: 'no-store' });
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (data && typeof data.versionCode === 'number' && data.version) {
+          return data;
+        }
+      } catch {
+        // try next fallback URL
+      }
+    }
+    return null;
+  }
+
+  async function checkForUpdates({ silent = false } = {}) {
+    if (!silent) {
+      el.checkUpdatesLabel.textContent = 'جاري البحث عن تحديثات...';
+      el.updateStatusHint.textContent = 'يتم التحقق من آخر إصدار على GitHub...';
+    }
+
+    const remote = await fetchRemoteVersionInfo();
+
+    if (!remote) {
+      if (!silent) {
+        el.checkUpdatesLabel.textContent = 'البحث عن تحديثات';
+        el.updateStatusHint.textContent = 'تعذر التحقق — تأكد من وجود اتصال بالإنترنت';
+        showToast('تعذر الاتصال بخادم التحديثات. تأكد من اتصالك بالإنترنت.', 'warning');
+      }
+      return;
+    }
+
+    if (remote.versionCode > APP_VERSION_CODE) {
+      state.availableUpdate = remote;
+      el.settingsUpdateDot.classList.remove('hidden');
+      el.updateBannerTitle.textContent = `تحديث جديد متوفر: الإصدار v${remote.version}`;
+      el.updateBannerSub.textContent = remote.notes || 'اضغط للتحديث المباشر بدون مسح المحادثات';
+      el.updateBanner.classList.remove('hidden');
+      el.checkUpdatesLabel.textContent = `تحديث متوفر (v${remote.version})`;
+      el.updateStatusHint.textContent = 'اضغط هنا لتنزيل الإصدار الأحدث';
+      if (!silent) {
+        openUpdateModal(remote);
+      }
+    } else {
+      state.availableUpdate = null;
+      el.settingsUpdateDot.classList.add('hidden');
+      el.updateBanner.classList.add('hidden');
+      el.checkUpdatesLabel.textContent = 'البحث عن تحديثات';
+      el.updateStatusHint.textContent = `تطبيقك محدّث لآخر إصدار (v${APP_VERSION})`;
+      if (!silent) {
+        showToast(`أنت تستخدم أحدث إصدار من ناقل (v${APP_VERSION})`, 'success');
+      }
+    }
+  }
+
   function closeMobileQrModal() {
     el.mobileAppModal.classList.add('hidden');
   }
@@ -2079,6 +2199,22 @@
     el.navProfileBtn.addEventListener('click', openProfileDrawer);
     el.openProfileBtn.addEventListener('click', openProfileDrawer);
     el.closeProfileBtn.addEventListener('click', closeProfileDrawer);
+
+    // App Update controls
+    el.checkUpdatesBtn.addEventListener('click', () => {
+      if (state.availableUpdate) {
+        openUpdateModal(state.availableUpdate);
+      } else {
+        checkForUpdates({ silent: false });
+      }
+    });
+    el.openUpdateModalFromBannerBtn.addEventListener('click', () => openUpdateModal(state.availableUpdate));
+    el.closeUpdateModalBtn.addEventListener('click', closeUpdateModal);
+    el.dismissUpdateBtn.addEventListener('click', closeUpdateModal);
+    el.downloadUpdateNowBtn.addEventListener('click', triggerUpdateDownload);
+    el.updateModal.addEventListener('click', (e) => {
+      if (e.target === el.updateModal) closeUpdateModal();
+    });
 
     // Pending Share Banner controls
     el.cancelShareSidebarBtn.addEventListener('click', clearPendingShareState);
@@ -2324,10 +2460,16 @@
 
   async function init() {
     loadIdentity();
+    if (el.currentVersionPill) {
+      el.currentVersionPill.textContent = `v${APP_VERSION}`;
+    }
     renderSidebar();
     await LocalDropDB.init();
     await refreshSavedContacts();
     bindEvents();
+
+    // Silent background update check after startup (does not affect LAN speed)
+    setTimeout(() => checkForUpdates({ silent: true }), 2500);
 
     if (isAndroidApk) {
       el.openServerConfigBtn.classList.remove('hidden');

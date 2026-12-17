@@ -498,6 +498,19 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void openExternalUrl(String url) {
+            if (url == null || (!url.startsWith("https://") && !url.startsWith("http://"))) return;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    startActivity(i);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "تعذر فتح رابط التحديث", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void scanLanForServer() {
             new Thread(() -> {
                 String found = discoverLanServer();

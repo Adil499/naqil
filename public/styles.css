@@ -573,6 +573,77 @@ button {
   color: #04130D;
 }
 
+.nav-update-dot {
+  position: absolute;
+  top: -2px;
+  left: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
+}
+
+/* Update Available Notification Banner */
+.update-banner {
+  margin: 8px 12px 0;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(124, 58, 237, 0.18));
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.update-banner-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.update-banner-text strong {
+  font-size: 0.83rem;
+  color: #A7F3D0;
+}
+
+.update-banner-text span {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+}
+
+.update-version-compare {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.update-arrow {
+  color: var(--green);
+  font-weight: 800;
+}
+
+.device-id-badge.new-ver {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: var(--green-soft);
+  color: #6EE7B7;
+  font-weight: 700;
+}
+
+.update-notes-box {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  text-align: right;
+  font-size: 0.84rem;
+}
+
 /* Dedicated Profile & Settings Drawer Screen */
 .profile-drawer {
   position: absolute;

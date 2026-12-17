@@ -48,6 +48,15 @@
           </div>
         </header>
 
+        <!-- Subtle Auto Update Notification Banner (only visible when a newer release exists) -->
+        <div id="updateBanner" class="update-banner hidden">
+          <div class="update-banner-text">
+            <strong id="updateBannerTitle">تحديث جديد متوفر لتطبيق ناقل</strong>
+            <span id="updateBannerSub">اضغط لعرض التفاصيل والتحديث المباشر</span>
+          </div>
+          <button id="openUpdateModalFromBannerBtn" type="button" class="btn-primary btn-sm">تحديث</button>
+        </div>
+
         <!-- Pending Android Share Banner (shown when user shares from WhatsApp/Gallery) -->
         <div id="shareBannerSidebar" class="share-banner hidden">
           <div class="share-banner-info">
@@ -135,6 +144,7 @@
                 <circle cx="12" cy="8" r="4"></circle>
                 <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"></path>
               </svg>
+              <span id="settingsUpdateDot" class="nav-update-dot hidden"></span>
             </div>
             <span>الإعدادات</span>
           </button>
@@ -245,6 +255,30 @@
             <div id="trustedDevicesList" class="trusted-list">
               <div class="empty-mini-hint">لا توجد أجهزة موثوقة مضافة حالياً</div>
             </div>
+          </section>
+
+          <!-- App Updates Section -->
+          <section class="settings-card">
+            <div class="settings-card-header-row">
+              <span class="settings-card-title">تحديثات التطبيق</span>
+              <span id="currentVersionPill" class="count-pill" dir="ltr">v1.3.0</span>
+            </div>
+            <button id="checkUpdatesBtn" type="button" class="settings-row-btn">
+              <div class="settings-row-icon green">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <polyline points="1 20 1 14 7 14"></polyline>
+                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                </svg>
+              </div>
+              <div class="settings-row-text">
+                <strong id="checkUpdatesLabel">البحث عن تحديثات</strong>
+                <span id="updateStatusHint">تحقق من وجود إصدار أحدث لتطبيق ناقل</span>
+              </div>
+              <svg class="row-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
           </section>
 
           <!-- Security Info Card -->
@@ -563,6 +597,31 @@
       <div class="modal-actions">
         <button id="saveServerUrlBtn" type="button" class="btn-primary">حفظ واتصال</button>
         <button id="autoScanServerBtn" type="button" class="btn-secondary">بحث تلقائي</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- App Update Available Modal -->
+  <div id="updateModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+    <div class="modal-card mobile-qr-card">
+      <div class="mobile-qr-header">
+        <h3 id="updateModalTitle" class="modal-title">تحديث جديد متوفر!</h3>
+        <button id="closeUpdateModalBtn" type="button" class="btn-icon" aria-label="إغلاق">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="update-version-compare" dir="ltr">
+        <span id="updateOldVer" class="device-id-badge">v1.3.0</span>
+        <span class="update-arrow">→</span>
+        <span id="updateNewVer" class="device-id-badge new-ver">v1.4.0</span>
+      </div>
+      <p id="updateNotesText" class="modal-desc update-notes-box"></p>
+      <div class="modal-actions">
+        <button id="downloadUpdateNowBtn" type="button" class="btn-primary">تحديث الآن</button>
+        <button id="dismissUpdateBtn" type="button" class="btn-secondary">لاحقاً</button>
       </div>
     </div>
   </div>
