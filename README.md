@@ -42,21 +42,16 @@
 
 ---
 
-### أولاً: التثبيت والتشغيل على الكمبيوتر (Windows) كتطبيق مستقل
+### أولاً: تطبيق الكمبيوتر المباشر (Windows .EXE) — بدون أي تثبيت أو Node.js!
 
-1. نزّل المشروع أو انسخه بالأمر:
-   ```bash
-   git clone https://github.com/Adil499/naqil.git
-   cd naqil
-   ```
-2. شغّل الملف **`Setup-Windows-App.bat`** مرة واحدة:
-   - يقوم تلقائياً بتثبيت الاعتماديات (`npm install`).
-   - يُنشئ أيقونة **`Naqil`** على سطح المكتب وفي مجلد المشروع.
-3. اضغط مرتين على أيقونة **`Naqil`**:
-   - يعمل الخادم بصمت في الخلفية بدون نافذة أوامر سوداء، وتفتح نافذة التطبيق المستقلة فوراً.
-4. لإيقاف الخادم في أي وقت، اضغط على **`Stop-LocalDrop.bat`**.
+- نزّل الملف المستقل **[dist/Naqil.exe](dist/Naqil.exe)** ← **[تحميل Naqil.exe مباشرة](https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.exe)** (حجم 795 KB فقط!).
+- اضغط عليه **مرتين فقط** — يشتغل فوراً بنافذة تطبيق مستقلة وأيقونة في شريط المهام (System Tray)، بدون الحاجة لتثبيت Node.js أو فك ضغط أو أي أوامر!
+- لإعادة بناء `Naqil.exe` للمطورين على ويندوز:
+  ```bash
+  npm run build:exe
+  ```
 
-#### أو التشغيل اليدوي (Windows / macOS / Linux):
+#### أو التشغيل من الكود المصدري (Windows / macOS / Linux):
 ```bash
 npm install
 node server.js
@@ -101,7 +96,9 @@ node server.js
 ├── Setup-Windows-App.bat   # تثبيت الاعتماديات وإنشاء اختصار سطح المكتب
 ├── Stop-LocalDrop.bat      # إيقاف خادم الخلفية
 ├── dist/
+│   ├── Naqil.exe           # تطبيق الويندوز المستقل بالكامل (بدون Node.js)
 │   └── Naqil.apk           # تطبيق الأندرويد الجاهز والموقّع باسم «ناقل»
+├── windows-app/            # الكود المصدري لتطبيق الويندوز (C#) وسكربت البناء (build-exe.js)
 ├── android-app/            # الكود المصدري لتطبيق الأندرويد وسكربت البناء (build-apk.js)
 ├── public/
 │   ├── index.html          # الواجهة العربية الكاملة (RTL)

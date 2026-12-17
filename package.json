@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "build:apk": "node android-app/build-apk.js"
+    "build:apk": "node android-app/build-apk.js",
+    "build:exe": "node windows-app/build-exe.js"
   },
   "dependencies": {
     "express": "^4.21.2",
