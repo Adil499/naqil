@@ -46,7 +46,7 @@
 
 1. نزّل المشروع أو انسخه بالأمر:
    ```bash
-   git clone <REPO_URL>
+   git clone https://github.com/Adil499/naqil.git
    cd naqil
    ```
 2. شغّل الملف **`Setup-Windows-App.bat`** مرة واحدة:
