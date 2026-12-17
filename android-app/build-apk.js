@@ -185,11 +185,11 @@ function main() {
     '-validity', '10000',
     '-storepass', 'localdrop123',
     '-keypass', 'localdrop123',
-    '-dname', 'CN=LocalDrop Chat, OU=Mobile, O=LocalDrop, L=Local, ST=Local, C=US',
+    '-dname', 'CN=Naqil, OU=Mobile, O=Naqil, L=Local, ST=Local, C=US',
   ]);
 
   // 8. Sign APK (v1 + v2 + v3 for full compatibility across Android 7-16)
-  const signedApk = path.join(workDir, 'LocalDrop-Chat.apk');
+  const signedApk = path.join(workDir, 'Naqil.apk');
   run(apksigner, [
     'sign',
     '--ks', keystorePath,
@@ -206,9 +206,9 @@ function main() {
   // 9. Verify APK signature
   run(apksigner, ['verify', '--verbose', signedApk]);
 
-  // 10. Copy final APK to dist/LocalDrop-Chat.apk
+  // 10. Copy final APK to dist/Naqil.apk
   fs.mkdirSync(DIST_DIR, { recursive: true });
-  const finalApk = path.join(DIST_DIR, 'LocalDrop-Chat.apk');
+  const finalApk = path.join(DIST_DIR, 'Naqil.apk');
   fs.copyFileSync(signedApk, finalApk);
 
   const sizeKb = Math.round(fs.statSync(finalApk).size / 1024);

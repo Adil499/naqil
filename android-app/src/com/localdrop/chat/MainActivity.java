@@ -241,7 +241,7 @@ public class MainActivity extends Activity {
                 try {
                     byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
                     String safeName = (filename == null || filename.trim().isEmpty())
-                            ? ("localdrop-" + System.currentTimeMillis())
+                            ? ("naqil-" + System.currentTimeMillis())
                             : filename.replaceAll("[\\\\/:*?\"<>|]", "_");
                     String safeMime = (mimeType == null || mimeType.trim().isEmpty())
                             ? "application/octet-stream"
@@ -251,7 +251,7 @@ public class MainActivity extends Activity {
                         ContentValues values = new ContentValues();
                         values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
                         values.put(MediaStore.Downloads.MIME_TYPE, safeMime);
-                        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/LocalDrop");
+                        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Naqil");
                         ContentResolver resolver = getContentResolver();
                         Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
                         if (uri != null) {
@@ -262,7 +262,7 @@ public class MainActivity extends Activity {
                     } else {
                         File dir = new File(
                                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                                "LocalDrop"
+                                "Naqil"
                         );
                         if (!dir.exists()) dir.mkdirs();
                         File target = new File(dir, safeName);
@@ -355,7 +355,7 @@ public class MainActivity extends Activity {
                         new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)
                 )) {
                     String body = br.readLine();
-                    return body != null && body.contains("LocalDrop Chat");
+                    return body != null && (body.contains("Naqil") || body.contains("LocalDrop"));
                 }
             }
         } catch (Exception ignored) {

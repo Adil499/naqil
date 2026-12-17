@@ -1,5 +1,5 @@
 node_modules/
 *.log
+*.lnk
 .DS_Store
 Thumbs.db
-LocalDrop Chat.lnk

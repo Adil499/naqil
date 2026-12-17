@@ -1,4 +1,4 @@
-const CACHE_NAME = 'localdrop-chat-v1';
+const CACHE_NAME = 'naqil-v2';
 const APP_SHELL = [
   '/',
   '/index.html',

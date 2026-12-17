@@ -1,7 +1,7 @@
 {
-  "name": "LocalDrop Chat",
-  "short_name": "LocalDrop",
-  "description": "تطبيق مراسلة محلي P2P عبر شبكة الواي فاي والإنترنت بدون خادم وسيط للبيانات",
+  "name": "ناقل — Naqil",
+  "short_name": "ناقل",
+  "description": "ناقل — تطبيق مراسلة ونقل ملفات محلي ومشفّر P2P عبر الواي فاي والإنترنت بدون خادم وسيط",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

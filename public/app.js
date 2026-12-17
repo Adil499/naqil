@@ -668,7 +668,7 @@
 
     try {
       const nextSession = createPeerConnection(fromId, fromName);
-      const dc = nextSession.pc.createDataChannel('localdrop', { ordered: true });
+      const dc = nextSession.pc.createDataChannel('naqil', { ordered: true });
       attachDataChannel(nextSession, dc);
 
       const offer = await nextSession.pc.createOffer();
@@ -1587,7 +1587,7 @@
       showToast(`تم الاتصال التلقائي بخادم الشبكة (${state.serverUrl})`, 'success');
       connectSignaling(true);
     } else {
-      el.scanStatusHint.textContent = 'لم يتم العثور على خادم شغال على الواي فاي. شغّل LocalDrop على الكمبيوتر أو أدخل الرابط يدوياً.';
+      el.scanStatusHint.textContent = 'لم يتم العثور على خادم شغال على الواي فاي. شغّل «ناقل» على الكمبيوتر أو أدخل الرابط يدوياً.';
       el.scanStatusHint.classList.remove('hidden');
       openServerConfigModal();
     }

@@ -1,7 +1,7 @@
 {
-  "name": "localdrop-chat",
+  "name": "naqil",
   "version": "1.0.0",
-  "description": "LocalDrop Chat - P2P & Local Network WebRTC Messenger PWA",
+  "description": "ناقل (Naqil) - P2P & Local Wi-Fi Encrypted Messenger PWA and Android App",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

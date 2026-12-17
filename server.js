@@ -12,12 +12,12 @@ app.set('trust proxy', true);
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, service: 'LocalDrop Chat', timestamp: Date.now() });
+  res.json({ ok: true, service: 'Naqil', timestamp: Date.now() });
 });
 
-app.get('/download/LocalDrop-Chat.apk', (_req, res) => {
-  const apkPath = path.join(__dirname, 'dist', 'LocalDrop-Chat.apk');
-  res.download(apkPath, 'LocalDrop-Chat.apk', (err) => {
+app.get('/download/Naqil.apk', (_req, res) => {
+  const apkPath = path.join(__dirname, 'dist', 'Naqil.apk');
+  res.download(apkPath, 'Naqil.apk', (err) => {
     if (err && !res.headersSent) {
       res.status(404).send('APK not found. Run npm run build:apk first.');
     }
@@ -321,7 +321,7 @@ function getLocalLanAddresses() {
 server.listen(PORT, '0.0.0.0', () => {
   const lanAddresses = getLocalLanAddresses();
   console.log('\n==================================================');
-  console.log('  LocalDrop Chat Signaling Server Running');
+  console.log('  Naqil (ناقل) Signaling Server Running');
   console.log('==================================================');
   console.log(`  Local PC URL : http://localhost:${PORT}`);
   if (lanAddresses.length > 0) {
