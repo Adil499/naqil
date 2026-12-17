@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#D50024" />
+  <meta name="theme-color" content="#0A0A0C" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="ناقل" />
@@ -15,135 +15,257 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Sidebar (Contacts & Local Router Discovery) -->
-    <aside id="sidebar" class="sidebar" aria-label="قائمة الأجهزة والمحادثات">
-      <header class="sidebar-header">
-        <div class="brand-row">
+    <!-- Left/Right Sidebar Container (Mobile Home Screen / Desktop Sidebar) -->
+    <aside id="sidebar" class="sidebar" aria-label="التنقل والمحادثات">
+      <!-- Main Home View (Chats / Nearby Tabs) -->
+      <div id="sidebarMainView" class="sidebar-view">
+        <!-- Clean WhatsApp-style Top Bar -->
+        <header class="top-app-bar">
           <div class="brand-identity">
             <div class="brand-logo" aria-hidden="true">
-              <img src="/icons/icon.svg" alt="شعار ناقل" width="42" height="42" />
+              <img src="/icons/icon.svg" alt="شعار ناقل" width="40" height="40" />
             </div>
             <div>
               <h1 class="brand-title">ناقل <span class="brand-en">Naqil</span></h1>
               <div class="room-status-line">
                 <span id="wsDot" class="status-dot offline"></span>
-                <span id="roomStatusText" class="room-status-text">جاري الاتصال بالخادم...</span>
+                <span id="roomStatusText" class="room-status-text">جاري الاتصال...</span>
               </div>
             </div>
           </div>
-          <div class="brand-actions">
-            <button id="openServerConfigBtn" class="btn-icon-text qr-trigger hidden" title="إعداد عنوان خادم الكمبيوتر / الشبكة" aria-label="خادم الشبكة">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="2" y="3" width="20" height="7" rx="2"></rect>
-                <rect x="2" y="14" width="20" height="7" rx="2"></rect>
-                <line x1="6" y1="6.5" x2="6.01" y2="6.5"></line>
-                <line x1="6" y1="17.5" x2="6.01" y2="17.5"></line>
-              </svg>
-              <span>الخادم</span>
-            </button>
-            <button id="openMobileQrBtn" class="btn-icon-text qr-trigger" title="فتح وتثبيت تطبيق الجوال عبر QR" aria-label="ربط الجوال">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="3" width="7" height="7" rx="1"></rect>
-                <rect x="14" y="3" width="7" height="7" rx="1"></rect>
-                <rect x="3" y="14" width="7" height="7" rx="1"></rect>
-                <path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2"></path>
-              </svg>
-              <span>الجوال</span>
-            </button>
-            <button id="installPwaBtn" class="btn-icon hidden" title="تثبيت التطبيق على الجهاز" aria-label="تثبيت التطبيق">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <polyline points="7 10 12 15 17 10"></polyline>
-                <line x1="12" y1="15" x2="12" y2="3"></line>
+
+          <div class="top-bar-actions">
+            <button id="openManualConnectBtn" class="btn-icon" title="اتصال جديد عبر المعرف (ID)" aria-label="اتصال جديد بالمعرف">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
               </svg>
             </button>
+
+            <button id="openProfileBtn" class="profile-avatar-btn" title="البروفايل والإعدادات" aria-label="البروفايل والإعدادات">
+              <span id="topBarAvatar">ن</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Clean Search Bar -->
+        <div class="search-bar-wrap">
+          <div class="search-input-box">
+            <svg class="search-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input
+              id="searchInput"
+              type="search"
+              class="search-input"
+              placeholder="ابحث في المحادثات أو الأجهزة..."
+              autocomplete="off"
+            />
           </div>
         </div>
 
-        <!-- My Device Identity Card -->
-        <div class="my-device-card">
-          <div class="my-device-top">
-            <div class="device-avatar my-avatar" id="myAvatar">أ</div>
-            <div class="my-device-fields">
+        <!-- Tab Content Area -->
+        <div class="tab-panels">
+          <!-- TAB 1: Active & Saved Chats ONLY -->
+          <section id="chatsTabPanel" class="tab-panel active" aria-label="المحادثات">
+            <div id="savedChatsList" class="peer-list"></div>
+          </section>
+
+          <!-- TAB 2: Nearby Devices on Local Router ONLY -->
+          <section id="nearbyTabPanel" class="tab-panel hidden" aria-label="الأجهزة القريبة">
+            <div class="radar-banner">
+              <div class="radar-pulse-wrap" aria-hidden="true">
+                <span class="radar-ring"></span>
+                <span class="radar-core"></span>
+              </div>
+              <div class="radar-info">
+                <strong>الأجهزة المتصلة على نفس الواي فاي</strong>
+                <span id="radarSubtext">يتم تحديث القائمة تلقائياً للاتصال المباشر P2P</span>
+              </div>
+            </div>
+
+            <div id="onlinePeersList" class="peer-list"></div>
+
+            <div class="nearby-footer-cta">
+              <button id="nearbyManualConnectBtn" type="button" class="btn-outline full-width">
+                اتصال بجهاز بعيد عبر المعرف (Peer ID)
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Clean WhatsApp-style Bottom Navigation Tabs -->
+        <nav class="bottom-nav" aria-label="التبويبات الرئيسية">
+          <button id="navChatsBtn" type="button" class="nav-tab active" data-tab="chats">
+            <div class="nav-icon-wrap">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <span id="chatsUnreadDot" class="nav-badge hidden">0</span>
+            </div>
+            <span>المحادثات</span>
+          </button>
+
+          <button id="navNearbyBtn" type="button" class="nav-tab" data-tab="nearby">
+            <div class="nav-icon-wrap">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                <line x1="12" y1="20" x2="12.01" y2="20"></line>
+              </svg>
+              <span id="onlineCountBadge" class="nav-badge green hidden">0</span>
+            </div>
+            <span>الأجهزة القريبة</span>
+          </button>
+
+          <button id="navProfileBtn" type="button" class="nav-tab" data-tab="profile">
+            <div class="nav-icon-wrap">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="8" r="4"></circle>
+                <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"></path>
+              </svg>
+            </div>
+            <span>الإعدادات</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Dedicated Profile & Settings Drawer Screen -->
+      <div id="profileDrawer" class="profile-drawer hidden" aria-label="البروفايل والإعدادات">
+        <header class="drawer-header">
+          <button id="closeProfileBtn" type="button" class="btn-icon" title="رجوع" aria-label="رجوع">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
+          <h2>البروفايل والإعدادات</h2>
+        </header>
+
+        <div class="drawer-scroll">
+          <!-- Profile Identity Hero -->
+          <section class="settings-card profile-hero-card">
+            <div class="profile-hero-avatar" id="myAvatar">ن</div>
+            <div class="profile-hero-id">
+              <span class="muted-label">معرّف جهازك الدائم</span>
+              <div class="id-copy-pill">
+                <code id="myDeviceId" class="device-id-badge">DEV-00000</code>
+                <button id="copyIdBtn" type="button" class="btn-mini">نسخ</button>
+              </div>
+            </div>
+
+            <div class="profile-name-field">
+              <label for="myNameInput" class="field-label">اسم جهازك الظاهر للآخرين</label>
               <div class="name-edit-row">
                 <input
                   id="myNameInput"
                   type="text"
                   maxlength="40"
-                  class="my-name-input"
-                  aria-label="اسم الجهاز"
-                  placeholder="اسم جهازك..."
+                  class="settings-input"
+                  placeholder="اكتب اسم جهازك..."
                 />
-                <button id="saveNameBtn" class="btn-mini" title="حفظ الاسم" aria-label="حفظ الاسم">حفظ</button>
-              </div>
-              <div class="my-id-row">
-                <span class="id-label">معرفك:</span>
-                <code id="myDeviceId" class="device-id-badge">DEV-00000</code>
-                <button id="copyIdBtn" class="btn-copy" title="نسخ المعرف" aria-label="نسخ المعرف">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                  </svg>
-                </button>
+                <button id="saveNameBtn" type="button" class="btn-primary btn-sm">حفظ</button>
               </div>
             </div>
-          </div>
+          </section>
+
+          <!-- Network / Mobile Pairing Section -->
+          <section class="settings-card">
+            <div class="settings-card-title">الربط والشبكة</div>
+
+            <!-- Shown on Desktop/Web -->
+            <button id="openMobileQrBtn" type="button" class="settings-row-btn">
+              <div class="settings-row-icon green">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                  <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                  <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                  <path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2"></path>
+                </svg>
+              </div>
+              <div class="settings-row-text">
+                <strong>ربط وتثبيت تطبيق الجوال (QR & APK)</strong>
+                <span>امسح الكود أو حمّل تطبيق الأندرويد Naqil.apk</span>
+              </div>
+              <svg class="row-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+
+            <!-- Shown on Android APK -->
+            <button id="openServerConfigBtn" type="button" class="settings-row-btn hidden">
+              <div class="settings-row-icon purple">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="2" y="3" width="20" height="7" rx="2"></rect>
+                  <rect x="2" y="14" width="20" height="7" rx="2"></rect>
+                  <line x1="6" y1="6.5" x2="6.01" y2="6.5"></line>
+                  <line x1="6" y1="17.5" x2="6.01" y2="17.5"></line>
+                </svg>
+              </div>
+              <div class="settings-row-text">
+                <strong>خادم الشبكة المحلية (الكمبيوتر)</strong>
+                <span id="currentServerUrlLabel">بحث تلقائي على الواي فاي</span>
+              </div>
+              <svg class="row-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+
+            <button id="installPwaBtn" type="button" class="settings-row-btn hidden">
+              <div class="settings-row-icon green">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+              </div>
+              <div class="settings-row-text">
+                <strong>تثبيت التطبيق على الجهاز</strong>
+                <span>إضافة ناقل كأيقونة تطبيق مستقلة</span>
+              </div>
+            </button>
+          </section>
+
+          <!-- Trusted Devices Management -->
+          <section class="settings-card">
+            <div class="settings-card-header-row">
+              <span class="settings-card-title">الأجهزة الموثوقة دائماً</span>
+              <span id="trustedCountBadge" class="count-pill">0</span>
+            </div>
+            <div id="trustedDevicesList" class="trusted-list">
+              <div class="empty-mini-hint">لا توجد أجهزة موثوقة مضافة حالياً</div>
+            </div>
+          </section>
+
+          <!-- Security Info Card -->
+          <section class="settings-card security-info-card">
+            <div class="security-info-head">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+              <strong>تشفير مباشر P2P وخصوصية محلية</strong>
+            </div>
+            <p>تنتقل رسائلك وصورك وملفاتك مباشرة بين الأجهزة عبر WebRTC DTLS بدون خادم وسيط، وتُحفظ محلياً فقط في جهازك.</p>
+          </section>
         </div>
-
-        <!-- Manual ID Connect -->
-        <form id="manualConnectForm" class="manual-connect-form">
-          <input
-            id="manualPeerIdInput"
-            type="text"
-            class="manual-id-input"
-            placeholder="اتصال يدوي بالمعرف (مثال: DEV-4928A)"
-            autocomplete="off"
-            spellcheck="false"
-            dir="ltr"
-          />
-          <button type="submit" class="btn-primary btn-connect-id">اتصال</button>
-        </form>
-      </header>
-
-      <div class="sidebar-scroll">
-        <!-- Online Peers on Same Router / Room -->
-        <section class="sidebar-section">
-          <div class="section-header">
-            <h2>الأجهزة المتاحة على الشبكة</h2>
-            <span id="onlineCountBadge" class="count-badge">0</span>
-          </div>
-          <div id="onlinePeersList" class="peer-list">
-            <div class="empty-list-hint">لا توجد أجهزة أخرى متصلة حالياً</div>
-          </div>
-        </section>
-
-        <!-- Saved Chats / Recent Contacts -->
-        <section class="sidebar-section">
-          <div class="section-header">
-            <h2>المحادثات المحفوظة</h2>
-            <span id="savedCountBadge" class="count-badge muted">0</span>
-          </div>
-          <div id="savedChatsList" class="peer-list">
-            <div class="empty-list-hint">لا توجد محادثات محفوظة بعد</div>
-          </div>
-        </section>
       </div>
     </aside>
 
-    <!-- Main Chat View -->
+    <!-- Main Chat Area -->
     <main id="chatArea" class="chat-area">
-      <!-- Empty State -->
+      <!-- Desktop Empty Welcome State -->
       <div id="emptyState" class="empty-state">
         <div class="empty-state-card">
           <div class="empty-icon-wrap">
             <img src="/icons/icon.svg" alt="شعار ناقل" width="76" height="76" />
           </div>
           <h2>مرحباً بك في ناقل</h2>
-          <p>اختر جهازاً من الشبكة المحلية أو أدخل معرف أي جهاز عبر الإنترنت لبدء مراسلة ونقل ملفات P2P مباشر وآمن.</p>
+          <p>اختر محادثة من القائمة أو انتقل إلى تبويب «الأجهزة القريبة» لبدء مراسلة ونقل ملفات P2P مباشر ومشفّر.</p>
           <div class="feature-pills">
-            <span>نقل مباشر P2P بدون خادم وسيط</span>
-            <span>دعم الصور والملفات الكبيرة</span>
-            <span>رسائل صوتية وسجل محفوظ</span>
+            <span>تشفير P2P مباشر (DTLS)</span>
+            <span>نقل ملفات سريعة على الواي فاي</span>
+            <span>حفظ محلي 100%</span>
           </div>
         </div>
       </div>
@@ -153,7 +275,7 @@
         <header class="chat-header">
           <div class="chat-header-peer">
             <button id="backToSidebarBtn" class="btn-icon mobile-only" title="رجوع للقائمة" aria-label="رجوع">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2">
                 <polyline points="9 18 15 12 9 6"></polyline>
               </svg>
             </button>
@@ -212,7 +334,6 @@
             <span>الاتصال المباشر P2P غير نشط حالياً. يمكنك تصفح الرسائل السابقة أو الضغط على «اتصال P2P».</span>
           </div>
 
-          <!-- Normal Composer -->
           <div id="normalComposer" class="composer-bar">
             <input id="fileInput" type="file" multiple class="hidden" />
             <input id="imageInput" type="file" accept="image/*" multiple class="hidden" />
@@ -255,7 +376,6 @@
             </button>
           </div>
 
-          <!-- Voice Recording Bar -->
           <div id="recordingBar" class="recording-bar hidden">
             <button id="cancelRecordBtn" type="button" class="btn-icon danger-hover" title="إلغاء التسجيل" aria-label="إلغاء التسجيل">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
@@ -282,6 +402,34 @@
     </main>
   </div>
 
+  <!-- Manual Peer ID Connect Modal -->
+  <div id="manualConnectModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="manualConnectTitle">
+    <div class="modal-card mobile-qr-card">
+      <div class="mobile-qr-header">
+        <h3 id="manualConnectTitle" class="modal-title">اتصال مباشر عبر المعرّف (ID)</h3>
+        <button id="closeManualConnectBtn" type="button" class="btn-icon" aria-label="إغلاق">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <p class="modal-desc">أدخل معرّف الجهاز الآخر (مثل <code>DEV-4928A</code>) لفتح قناة P2P مشفّرة سواء على نفس الشبكة أو عبر الإنترنت:</p>
+      <form id="manualConnectForm" class="manual-modal-form">
+        <input
+          id="manualPeerIdInput"
+          type="text"
+          class="settings-input"
+          placeholder="DEV-4928A"
+          autocomplete="off"
+          spellcheck="false"
+          dir="ltr"
+        />
+        <button type="submit" class="btn-primary full-width">إرسال طلب الاتصال</button>
+      </form>
+    </div>
+  </div>
+
   <!-- Incoming Connection Request Modal -->
   <div id="connectRequestModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="connectModalTitle">
     <div class="modal-card">
@@ -294,7 +442,7 @@
       <p class="modal-desc">
         يرغب الجهاز <strong id="reqPeerName">جهاز</strong>
         (<code id="reqPeerId" class="device-id-badge">DEV-00000</code>)
-        في فتح قناة اتصال P2P معك.
+        في فتح قناة اتصال P2P مشفّرة معك.
       </p>
 
       <label class="trust-checkbox-row">
@@ -360,7 +508,7 @@
       <div class="install-guide-box">
         <div class="install-guide-item">
           <strong>تثبيته كتطبيق على أندرويد:</strong>
-          <span>افتح الرابط في Chrome ثم اضغط القائمة (⋮) ← «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».</span>
+          <span>حمّل ملف Naqil.apk مباشرة أو افتح الرابط في Chrome ← «تثبيت التطبيق».</span>
         </div>
         <div class="install-guide-item">
           <strong>تثبيته كتطبيق على آيفون (iOS):</strong>
@@ -386,7 +534,7 @@
       <input
         id="serverUrlInput"
         type="url"
-        class="manual-id-input server-url-input"
+        class="settings-input server-url-input"
         placeholder="http://192.168.1.6:3000"
         dir="ltr"
         autocomplete="off"

@@ -24,6 +24,8 @@
     isLocalRoom: true,
     onlinePeers: new Map(), // peerId -> { deviceId, name, room }
     savedContacts: [], // from IndexedDB
+    activeTab: 'chats', // 'chats' | 'nearby'
+    searchQuery: '',
     activePeerId: null,
     sessions: new Map(), // peerId -> PeerSession
     pendingRequestsQueue: [],
@@ -43,19 +45,36 @@
     app: document.getElementById('app'),
     wsDot: document.getElementById('wsDot'),
     roomStatusText: document.getElementById('roomStatusText'),
+    openManualConnectBtn: document.getElementById('openManualConnectBtn'),
+    openProfileBtn: document.getElementById('openProfileBtn'),
+    topBarAvatar: document.getElementById('topBarAvatar'),
+    searchInput: document.getElementById('searchInput'),
+    chatsTabPanel: document.getElementById('chatsTabPanel'),
+    nearbyTabPanel: document.getElementById('nearbyTabPanel'),
+    nearbyManualConnectBtn: document.getElementById('nearbyManualConnectBtn'),
+    navChatsBtn: document.getElementById('navChatsBtn'),
+    navNearbyBtn: document.getElementById('navNearbyBtn'),
+    navProfileBtn: document.getElementById('navProfileBtn'),
+    chatsUnreadDot: document.getElementById('chatsUnreadDot'),
+    profileDrawer: document.getElementById('profileDrawer'),
+    closeProfileBtn: document.getElementById('closeProfileBtn'),
     openServerConfigBtn: document.getElementById('openServerConfigBtn'),
+    currentServerUrlLabel: document.getElementById('currentServerUrlLabel'),
     openMobileQrBtn: document.getElementById('openMobileQrBtn'),
     installPwaBtn: document.getElementById('installPwaBtn'),
+    trustedCountBadge: document.getElementById('trustedCountBadge'),
+    trustedDevicesList: document.getElementById('trustedDevicesList'),
     myAvatar: document.getElementById('myAvatar'),
     myNameInput: document.getElementById('myNameInput'),
     saveNameBtn: document.getElementById('saveNameBtn'),
     myDeviceId: document.getElementById('myDeviceId'),
     copyIdBtn: document.getElementById('copyIdBtn'),
+    manualConnectModal: document.getElementById('manualConnectModal'),
+    closeManualConnectBtn: document.getElementById('closeManualConnectBtn'),
     manualConnectForm: document.getElementById('manualConnectForm'),
     manualPeerIdInput: document.getElementById('manualPeerIdInput'),
     onlineCountBadge: document.getElementById('onlineCountBadge'),
     onlinePeersList: document.getElementById('onlinePeersList'),
-    savedCountBadge: document.getElementById('savedCountBadge'),
     savedChatsList: document.getElementById('savedChatsList'),
     emptyState: document.getElementById('emptyState'),
     activeChatView: document.getElementById('activeChatView'),
@@ -221,7 +240,9 @@
     state.myName = name;
     el.myDeviceId.textContent = id;
     el.myNameInput.value = name;
-    el.myAvatar.textContent = getInitial(name);
+    const initChar = getInitial(name);
+    el.myAvatar.textContent = initChar;
+    el.topBarAvatar.textContent = initChar;
   }
 
   function saveDeviceName() {
@@ -233,7 +254,9 @@
     }
     state.myName = nextName;
     localStorage.setItem(STORAGE_KEYS.DEVICE_NAME, nextName);
-    el.myAvatar.textContent = getInitial(nextName);
+    const initChar = getInitial(nextName);
+    el.myAvatar.textContent = initChar;
+    el.topBarAvatar.textContent = initChar;
     sendSignal({ type: 'update-name', name: nextName });
     showToast('تم تحديث اسم الجهاز بنجاح', 'success');
   }
@@ -1228,16 +1251,102 @@
     renderSidebar();
   }
 
+  function switchTab(tab) {
+    closeProfileDrawer();
+    state.activeTab = tab === 'nearby' ? 'nearby' : 'chats';
+
+    el.chatsTabPanel.classList.toggle('hidden', state.activeTab !== 'chats');
+    el.nearbyTabPanel.classList.toggle('hidden', state.activeTab !== 'nearby');
+
+    el.navChatsBtn.classList.toggle('active', state.activeTab === 'chats');
+    el.navNearbyBtn.classList.toggle('active', state.activeTab === 'nearby');
+    el.navProfileBtn.classList.remove('active');
+  }
+
+  async function openProfileDrawer() {
+    el.profileDrawer.classList.remove('hidden');
+    el.navChatsBtn.classList.remove('active');
+    el.navNearbyBtn.classList.remove('active');
+    el.navProfileBtn.classList.add('active');
+    if (el.currentServerUrlLabel) {
+      el.currentServerUrlLabel.textContent = state.serverUrl || 'بحث تلقائي على الواي فاي';
+    }
+    await renderTrustedDevicesList();
+  }
+
+  function closeProfileDrawer() {
+    el.profileDrawer.classList.add('hidden');
+    el.navChatsBtn.classList.toggle('active', state.activeTab === 'chats');
+    el.navNearbyBtn.classList.toggle('active', state.activeTab === 'nearby');
+    el.navProfileBtn.classList.remove('active');
+  }
+
+  async function renderTrustedDevicesList() {
+    const list = await LocalDropDB.getTrustedDevices();
+    el.trustedCountBadge.textContent = String(list.length);
+    el.trustedDevicesList.innerHTML = '';
+
+    if (list.length === 0) {
+      el.trustedDevicesList.innerHTML = '<div class="empty-mini-hint">لا توجد أجهزة موثوقة مضافة حالياً</div>';
+      return;
+    }
+
+    for (const dev of list) {
+      const item = document.createElement('div');
+      item.className = 'trusted-item';
+      item.innerHTML = `
+        <div class="trusted-item-info">
+          <strong>${escapeHtml(dev.name || dev.peerId)}</strong>
+          <code>${escapeHtml(dev.peerId)}</code>
+        </div>
+        <button type="button" class="btn-mini danger">إلغاء الثقة</button>
+      `;
+      item.querySelector('button').addEventListener('click', async () => {
+        await LocalDropDB.untrustDevice(dev.peerId);
+        showToast(`تمت إزالة ${dev.name || dev.peerId} من الأجهزة الموثوقة`, 'info');
+        await renderTrustedDevicesList();
+        await updateActiveChatHeader();
+      });
+      el.trustedDevicesList.appendChild(item);
+    }
+  }
+
+  function openManualConnectModal() {
+    el.manualConnectModal.classList.remove('hidden');
+    setTimeout(() => el.manualPeerIdInput.focus(), 60);
+  }
+
+  function closeManualConnectModal() {
+    el.manualConnectModal.classList.add('hidden');
+  }
+
   function renderSidebar() {
-    // 1. Online Peers on Router / Room
-    const onlineArr = Array.from(state.onlinePeers.values());
-    el.onlineCountBadge.textContent = String(onlineArr.length);
+    const q = state.searchQuery.trim().toLowerCase();
+
+    // 1. Nearby Online Peers (Tab 2: الأجهزة القريبة)
+    const allOnline = Array.from(state.onlinePeers.values());
+    el.onlineCountBadge.textContent = String(allOnline.length);
+    el.onlineCountBadge.classList.toggle('hidden', allOnline.length === 0);
+
+    const filteredOnline = q
+      ? allOnline.filter(
+          (p) =>
+            (p.name || '').toLowerCase().includes(q) ||
+            (p.deviceId || '').toLowerCase().includes(q)
+        )
+      : allOnline;
+
     el.onlinePeersList.innerHTML = '';
 
-    if (onlineArr.length === 0) {
-      el.onlinePeersList.innerHTML = '<div class="empty-list-hint">لا توجد أجهزة أخرى متصلة على نفس الشبكة حالياً</div>';
+    if (filteredOnline.length === 0) {
+      el.onlinePeersList.innerHTML = `
+        <div class="empty-tab-card">
+          <h3>${q ? 'لا توجد نتائج مطابقة' : 'لا توجد أجهزة أخرى على الواي فاي حالياً'}</h3>
+          <p>${q ? 'جرّب البحث باسم آخر أو معرف جهاز مختلف.' : 'افتح تطبيق «ناقل» على جهازك الآخر المتصل بنفس الراوتر ليظهر هنا تلقائياً خلال ثوانٍ.'}</p>
+        </div>
+      `;
     } else {
-      for (const peer of onlineArr) {
+      for (const peer of filteredOnline) {
         const session = state.sessions.get(peer.deviceId);
         const isConnected = session && session.state === 'connected';
         const btn = document.createElement('button');
@@ -1245,7 +1354,7 @@
         btn.className = `peer-item ${state.activePeerId === peer.deviceId ? 'active' : ''}`;
         btn.innerHTML = `
           <div class="peer-avatar-wrap">
-            <div class="device-avatar">${escapeHtml(getInitial(peer.name))}</div>
+            <div class="device-avatar nearby-avatar">${escapeHtml(getInitial(peer.name))}</div>
             <span class="peer-online-ring"></span>
           </div>
           <div class="peer-item-body">
@@ -1254,7 +1363,7 @@
               ${isConnected ? '<span class="p2p-pill">متصل P2P</span>' : '<span class="peer-id-chip">' + escapeHtml(peer.deviceId) + '</span>'}
             </div>
             <div class="peer-item-sub">
-              <span class="peer-item-preview">${isConnected ? 'قناة مباشرة جاهزة للنقل' : 'اضغط لبدء محادثة P2P'}</span>
+              <span class="peer-item-preview">${isConnected ? 'قناة مباشرة مشفّرة وجاهزة' : 'اضغط لبدء محادثة ونقل مباشر'}</span>
             </div>
           </div>
         `;
@@ -1263,14 +1372,41 @@
       }
     }
 
-    // 2. Saved Contacts / Recent Chats
-    el.savedCountBadge.textContent = String(state.savedContacts.length);
+    // 2. Active & Saved Chats ONLY (Tab 1: المحادثات)
+    const totalUnread = state.savedContacts.reduce((acc, c) => acc + (c.unreadCount || 0), 0);
+    el.chatsUnreadDot.textContent = String(totalUnread);
+    el.chatsUnreadDot.classList.toggle('hidden', totalUnread === 0);
+
+    const filteredChats = q
+      ? state.savedContacts.filter(
+          (c) =>
+            (c.name || '').toLowerCase().includes(q) ||
+            (c.peerId || '').toLowerCase().includes(q) ||
+            (c.lastMessage || '').toLowerCase().includes(q)
+        )
+      : state.savedContacts;
+
     el.savedChatsList.innerHTML = '';
 
-    if (state.savedContacts.length === 0) {
-      el.savedChatsList.innerHTML = '<div class="empty-list-hint">لا توجد محادثات محفوظة بعد</div>';
+    if (filteredChats.length === 0) {
+      const emptyCard = document.createElement('div');
+      emptyCard.className = 'empty-tab-card';
+      if (q) {
+        emptyCard.innerHTML = `
+          <h3>لا توجد محادثات مطابقة</h3>
+          <p>لم يتم العثور على رسائل أو أجهزة تطابق بحثك.</p>
+        `;
+      } else {
+        emptyCard.innerHTML = `
+          <h3>لا توجد محادثات نشطة بعد</h3>
+          <p>ابدأ محادثة مشفّرة ومباشرة باختيار جهاز من «الأجهزة القريبة» أو بإدخال معرّف الجهاز.</p>
+          <button type="button" class="btn-primary btn-sm">اكتشف الأجهزة القريبة</button>
+        `;
+        emptyCard.querySelector('button').addEventListener('click', () => switchTab('nearby'));
+      }
+      el.savedChatsList.appendChild(emptyCard);
     } else {
-      for (const contact of state.savedContacts) {
+      for (const contact of filteredChats) {
         const isOnline = state.onlinePeers.has(contact.peerId);
         const session = state.sessions.get(contact.peerId);
         const isConnected = session && session.state === 'connected';
@@ -1581,6 +1717,9 @@
       state.serverUrl = normalizeServerUrl(foundUrl);
       localStorage.setItem(STORAGE_KEYS.SERVER_URL, state.serverUrl);
       el.serverUrlInput.value = state.serverUrl;
+      if (el.currentServerUrlLabel) {
+        el.currentServerUrlLabel.textContent = state.serverUrl;
+      }
       el.scanStatusHint.textContent = `تم العثور على الخادم: ${state.serverUrl}`;
       el.scanStatusHint.classList.remove('hidden');
       closeServerConfigModal();
@@ -1598,6 +1737,10 @@
       closeLightbox();
       return true;
     }
+    if (!el.manualConnectModal.classList.contains('hidden')) {
+      closeManualConnectModal();
+      return true;
+    }
     if (!el.serverConfigModal.classList.contains('hidden')) {
       closeServerConfigModal();
       return true;
@@ -1608,6 +1751,14 @@
     }
     if (el.app.classList.contains('mobile-chat-open')) {
       closeMobileChat();
+      return true;
+    }
+    if (!el.profileDrawer.classList.contains('hidden')) {
+      closeProfileDrawer();
+      return true;
+    }
+    if (state.activeTab !== 'chats') {
+      switchTab('chats');
       return true;
     }
     return false;
@@ -1691,6 +1842,27 @@
   // ==================== Event Bindings & PWA ====================
 
   function bindEvents() {
+    // Tabs & Profile Drawer
+    el.navChatsBtn.addEventListener('click', () => switchTab('chats'));
+    el.navNearbyBtn.addEventListener('click', () => switchTab('nearby'));
+    el.navProfileBtn.addEventListener('click', openProfileDrawer);
+    el.openProfileBtn.addEventListener('click', openProfileDrawer);
+    el.closeProfileBtn.addEventListener('click', closeProfileDrawer);
+
+    // Search filter
+    el.searchInput.addEventListener('input', () => {
+      state.searchQuery = el.searchInput.value;
+      renderSidebar();
+    });
+
+    // Manual ID Connect Modal
+    el.openManualConnectBtn.addEventListener('click', openManualConnectModal);
+    el.nearbyManualConnectBtn.addEventListener('click', openManualConnectModal);
+    el.closeManualConnectBtn.addEventListener('click', closeManualConnectModal);
+    el.manualConnectModal.addEventListener('click', (e) => {
+      if (e.target === el.manualConnectModal) closeManualConnectModal();
+    });
+
     el.saveNameBtn.addEventListener('click', saveDeviceName);
     el.myNameInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -1723,6 +1895,7 @@
       }
       sendSignal({ type: 'lookup-peer', targetId: rawId });
       el.manualPeerIdInput.value = '';
+      closeManualConnectModal();
     });
 
     el.backToSidebarBtn.addEventListener('click', closeMobileChat);
@@ -1879,6 +2052,9 @@
       }
       state.serverUrl = cleaned;
       localStorage.setItem(STORAGE_KEYS.SERVER_URL, cleaned);
+      if (el.currentServerUrlLabel) {
+        el.currentServerUrlLabel.textContent = cleaned;
+      }
       closeServerConfigModal();
       connectSignaling(true);
     });
@@ -1912,6 +2088,7 @@
 
   async function init() {
     loadIdentity();
+    renderSidebar();
     await LocalDropDB.init();
     await refreshSavedContacts();
     bindEvents();
@@ -1920,6 +2097,9 @@
       el.openServerConfigBtn.classList.remove('hidden');
       el.openMobileQrBtn.classList.add('hidden');
       state.serverUrl = normalizeServerUrl(localStorage.getItem(STORAGE_KEYS.SERVER_URL) || '');
+      if (el.currentServerUrlLabel) {
+        el.currentServerUrlLabel.textContent = state.serverUrl || 'بحث تلقائي على الواي فاي';
+      }
       if (state.serverUrl) {
         connectSignaling();
       } else {
