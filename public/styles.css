@@ -129,15 +129,20 @@ button {
 }
 
 .brand-logo {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   border-radius: 12px;
-  background: var(--accent);
-  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 16px rgba(213, 0, 36, 0.35);
+  flex-shrink: 0;
+  filter: drop-shadow(0 4px 12px rgba(16, 185, 129, 0.22));
+}
+
+.brand-logo img {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .brand-title {
@@ -645,15 +650,19 @@ button {
 }
 
 .empty-icon-wrap {
-  width: 74px;
-  height: 74px;
+  width: 80px;
+  height: 80px;
   border-radius: 22px;
-  background: var(--accent-soft);
-  border: 1px solid rgba(213, 0, 36, 0.35);
-  color: var(--accent);
   display: flex;
   align-items: center;
   justify-content: center;
+  filter: drop-shadow(0 8px 22px rgba(147, 51, 234, 0.3));
+}
+
+.empty-icon-wrap img {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .empty-state-card h2 {
