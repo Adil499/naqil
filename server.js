@@ -15,6 +15,13 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'Naqil', timestamp: Date.now() });
 });
 
+app.get('/api/device-info', (_req, res) => {
+  res.json({
+    hostname: os.hostname() || '',
+    platform: os.platform(),
+  });
+});
+
 app.get('/download/Naqil.apk', (_req, res) => {
   const apkPath = path.join(__dirname, 'dist', 'Naqil.apk');
   res.download(apkPath, 'Naqil.apk', (err) => {

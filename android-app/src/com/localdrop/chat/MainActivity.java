@@ -16,6 +16,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
@@ -498,6 +499,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getDeviceName() {
+            return resolveAndroidDeviceName();
+        }
+
+        @JavascriptInterface
         public void openExternalUrl(String url) {
             if (url == null || (!url.startsWith("https://") && !url.startsWith("http://"))) return;
             runOnUiThread(() -> {
@@ -573,6 +579,37 @@ public class MainActivity extends Activity {
                 }
             }, "FileSaver").start();
         }
+    }
+
+    private String resolveAndroidDeviceName() {
+        try {
+            ContentResolver cr = getContentResolver();
+            String[] candidates = new String[] {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1
+                    ? Settings.Global.getString(cr, Settings.Global.DEVICE_NAME) : null,
+                Settings.System.getString(cr, "device_name"),
+                Settings.Secure.getString(cr, "bluetooth_name"),
+                Settings.Global.getString(cr, "device_name")
+            };
+            for (String c : candidates) {
+                if (c != null) {
+                    String trimmed = c.trim();
+                    if (!trimmed.isEmpty() && !trimmed.equalsIgnoreCase("null") && !trimmed.equalsIgnoreCase("unknown")) {
+                        return trimmed;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        String manufacturer = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
+        String model = Build.MODEL != null ? Build.MODEL.trim() : "";
+        if (model.isEmpty()) return "هاتف أندرويد";
+        if (!manufacturer.isEmpty() && !model.toLowerCase().startsWith(manufacturer.toLowerCase())) {
+            String capMan = manufacturer.substring(0, 1).toUpperCase() + manufacturer.substring(1);
+            return capMan + " " + model;
+        }
+        return model;
     }
 
     private String discoverLanServer() {

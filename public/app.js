@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.3.1';
-  const APP_VERSION_CODE = 8;
+  const APP_VERSION = '1.3.2';
+  const APP_VERSION_CODE = 9;
   const UPDATE_MANIFEST_URLS = [
     'https://adil499.github.io/naqil/version.json',
     'https://raw.githubusercontent.com/Adil499/naqil/main/docs/version.json',
@@ -16,8 +16,18 @@
   const STORAGE_KEYS = {
     DEVICE_ID: 'localdrop_device_id',
     DEVICE_NAME: 'localdrop_device_name',
+    DEVICE_NAME_CUSTOM: 'localdrop_device_name_custom',
     SERVER_URL: 'localdrop_server_url',
   };
+
+  const GENERIC_DEFAULT_NAMES = new Set([
+    'هاتف أندرويد',
+    'حاسوب ويندوز',
+    'جهاز iOS',
+    'جهاز ماك',
+    'جهاز لينكس',
+    'جهازي',
+  ]);
 
   const isAndroidApk = Boolean(window.AndroidBridge);
 
@@ -178,14 +188,79 @@
     return `DEV-${code}`;
   }
 
+  function prettifyModelName(rawModel) {
+    const m = String(rawModel || '').trim();
+    if (!m || m.length <= 1 || m === 'K' || /^android$/i.test(m)) return '';
+    if (/^SM-N\d/i.test(m)) return `Galaxy Note (${m})`;
+    if (/^SM-S\d/i.test(m)) return `Galaxy S (${m})`;
+    if (/^SM-A\d/i.test(m)) return `Galaxy A (${m})`;
+    if (/^SM-F\d/i.test(m)) return `Galaxy Fold/Flip (${m})`;
+    if (/^SM-G\d/i.test(m)) return `Samsung Galaxy (${m})`;
+    if (/^SM-T\d|^SM-X\d/i.test(m)) return `Galaxy Tab (${m})`;
+    return m;
+  }
+
   function detectDefaultDeviceName() {
+    // 1. Native Android APK reads exact custom device name from Android System Settings (e.g. POCO, Note, custom name)
+    if (isAndroidApk && window.AndroidBridge.getDeviceName) {
+      try {
+        const nativeName = String(window.AndroidBridge.getDeviceName() || '').trim();
+        if (nativeName) return nativeName;
+      } catch {}
+    }
+
     const ua = navigator.userAgent || '';
-    if (/Android/i.test(ua)) return 'هاتف أندرويد';
-    if (/iPhone|iPad|iPod/i.test(ua)) return 'جهاز iOS';
+
+    // 2. Parse Android model from User-Agent when exposed (e.g. "Android 14; POCO X6 Pro Build/...")
+    if (/Android/i.test(ua)) {
+      const match = ua.match(/Android\s[^;]+;\s*([^;)]+?)\s*(?:Build\/|\))/i);
+      if (match && match[1]) {
+        const parsed = prettifyModelName(match[1].replace(/\bwv\b/gi, '').trim());
+        if (parsed) return parsed;
+      }
+      return 'هاتف أندرويد';
+    }
+
+    if (/iPhone/i.test(ua)) return 'آيفون (iPhone)';
+    if (/iPad/i.test(ua)) return 'آيباد (iPad)';
+    if (/iPod/i.test(ua)) return 'جهاز iOS';
     if (/Windows/i.test(ua)) return 'حاسوب ويندوز';
     if (/Mac/i.test(ua)) return 'جهاز ماك';
     if (/Linux/i.test(ua)) return 'جهاز لينكس';
     return 'جهازي';
+  }
+
+  async function detectEnhancedDeviceName() {
+    // On Android APK, native Settings name is already exact
+    if (isAndroidApk && window.AndroidBridge.getDeviceName) {
+      try {
+        const nativeName = String(window.AndroidBridge.getDeviceName() || '').trim();
+        if (nativeName) return nativeName;
+      } catch {}
+    }
+
+    // On PC localhost, fetch real Windows/OS computer name from local server
+    if (!isAndroidApk && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      try {
+        const res = await fetch('/api/device-info', { cache: 'no-store' });
+        if (res.ok) {
+          const info = await res.json();
+          const host = String(info.hostname || '').trim();
+          if (host) return host;
+        }
+      } catch {}
+    }
+
+    // On Android Chrome/Edge PWA, Client Hints API returns exact hardware model (e.g. POCO X6, Redmi Note 13, SM-N986B)
+    if (navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === 'function') {
+      try {
+        const hints = await navigator.userAgentData.getHighEntropyValues(['model', 'platform']);
+        const pretty = prettifyModelName(hints && hints.model);
+        if (pretty) return pretty;
+      } catch {}
+    }
+
+    return '';
   }
 
   function getInitial(name) {
@@ -258,6 +333,14 @@
 
   // ==================== Identity & LocalStorage ====================
 
+  function applyDeviceNameUI(name) {
+    state.myName = name;
+    el.myNameInput.value = name;
+    const initChar = getInitial(name);
+    el.myAvatar.textContent = initChar;
+    el.topBarAvatar.textContent = initChar;
+  }
+
   function loadIdentity() {
     let id = localStorage.getItem(STORAGE_KEYS.DEVICE_ID);
     if (!id) {
@@ -266,18 +349,30 @@
     }
 
     let name = localStorage.getItem(STORAGE_KEYS.DEVICE_NAME);
-    if (!name) {
+    const isCustom = localStorage.getItem(STORAGE_KEYS.DEVICE_NAME_CUSTOM) === '1';
+
+    if (!name || (!isCustom && GENERIC_DEFAULT_NAMES.has(name))) {
       name = detectDefaultDeviceName();
       localStorage.setItem(STORAGE_KEYS.DEVICE_NAME, name);
     }
 
     state.myId = id;
-    state.myName = name;
     el.myDeviceId.textContent = id;
-    el.myNameInput.value = name;
-    const initChar = getInitial(name);
-    el.myAvatar.textContent = initChar;
-    el.topBarAvatar.textContent = initChar;
+    applyDeviceNameUI(name);
+  }
+
+  async function refineAutoDeviceName() {
+    const isCustom = localStorage.getItem(STORAGE_KEYS.DEVICE_NAME_CUSTOM) === '1';
+    if (isCustom) return;
+    const current = state.myName;
+    if (current && !GENERIC_DEFAULT_NAMES.has(current)) return;
+
+    const detected = await detectEnhancedDeviceName();
+    if (detected && detected !== state.myName) {
+      localStorage.setItem(STORAGE_KEYS.DEVICE_NAME, detected);
+      applyDeviceNameUI(detected);
+      sendSignal({ type: 'update-name', name: detected });
+    }
   }
 
   function saveDeviceName() {
@@ -287,11 +382,9 @@
       showToast('لا يمكن أن يكون اسم الجهاز فارغاً', 'warning');
       return;
     }
-    state.myName = nextName;
     localStorage.setItem(STORAGE_KEYS.DEVICE_NAME, nextName);
-    const initChar = getInitial(nextName);
-    el.myAvatar.textContent = initChar;
-    el.topBarAvatar.textContent = initChar;
+    localStorage.setItem(STORAGE_KEYS.DEVICE_NAME_CUSTOM, '1');
+    applyDeviceNameUI(nextName);
     sendSignal({ type: 'update-name', name: nextName });
     showToast('تم تحديث اسم الجهاز بنجاح', 'success');
   }
@@ -2511,6 +2604,7 @@
     await LocalDropDB.init();
     await refreshSavedContacts();
     bindEvents();
+    refineAutoDeviceName();
 
     // Silent background update check after startup (does not affect LAN speed)
     setTimeout(() => checkForUpdates({ silent: true }), 2500);

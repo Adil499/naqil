@@ -443,6 +443,18 @@ namespace NaqilDesktop
                 return;
             }
 
+            if (reqPath == "/api/device-info")
+            {
+                var serializer = new JavaScriptSerializer();
+                var info = new Dictionary<string, object>
+                {
+                    { "hostname", Environment.MachineName ?? "" },
+                    { "platform", "win32" }
+                };
+                SendHttpResponse(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(serializer.Serialize(info)));
+                return;
+            }
+
             if (reqPath == "/api/network-info")
             {
                 var serializer = new JavaScriptSerializer();
