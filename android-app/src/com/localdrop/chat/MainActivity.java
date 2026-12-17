@@ -581,26 +581,79 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String getSystemProp(String key) {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Object val = sp.getMethod("get", String.class, String.class).invoke(null, key, "");
+            return val != null ? val.toString().trim() : "";
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private boolean isRawModelCode(String val) {
+        if (val == null || val.trim().isEmpty()) return true;
+        String t = val.trim();
+        if (Build.MODEL != null && t.equalsIgnoreCase(Build.MODEL.trim())) return true;
+        // Xiaomi/Redmi/POCO internal codes like 2602BPC18G, 2311DRK48G, M2101K6G
+        if (t.matches("(?i)^(Xiaomi\\s+)?(\\d{4}[A-Z0-9]{4,}[A-Z]|M\\d{4}[A-Z0-9]{3,})$")) return true;
+        // Samsung raw codes like SM-S918B
+        if (t.matches("(?i)^SM-[A-Z0-9]+$")) return true;
+        return false;
+    }
+
+    private String cleanCandidate(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim();
+        if (t.isEmpty() || t.equalsIgnoreCase("null") || t.equalsIgnoreCase("unknown")) return "";
+        return t;
+    }
+
     private String resolveAndroidDeviceName() {
+        String fallbackSetting = "";
         try {
             ContentResolver cr = getContentResolver();
-            String[] candidates = new String[] {
+            String[] userNameCandidates = new String[] {
+                getSystemProp("persist.sys.device_name"),
+                Settings.Global.getString(cr, "miui_device_name"),
+                Settings.System.getString(cr, "miui_device_name"),
+                Settings.Secure.getString(cr, "miui_device_name"),
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1
                     ? Settings.Global.getString(cr, Settings.Global.DEVICE_NAME) : null,
                 Settings.System.getString(cr, "device_name"),
                 Settings.Secure.getString(cr, "bluetooth_name"),
                 Settings.Global.getString(cr, "device_name")
             };
-            for (String c : candidates) {
-                if (c != null) {
-                    String trimmed = c.trim();
-                    if (!trimmed.isEmpty() && !trimmed.equalsIgnoreCase("null") && !trimmed.equalsIgnoreCase("unknown")) {
-                        return trimmed;
-                    }
+            for (String c : userNameCandidates) {
+                String clean = cleanCandidate(c);
+                if (clean.isEmpty()) continue;
+                if (fallbackSetting.isEmpty()) fallbackSetting = clean;
+                if (!isRawModelCode(clean)) {
+                    return clean;
                 }
             }
         } catch (Exception ignored) {
         }
+
+        // Check official OEM marketing name (e.g., "POCO X8 Pro Max", "Redmi Note 13 Pro")
+        String[] marketProps = new String[] {
+            "ro.product.marketname",
+            "ro.product.odm.marketname",
+            "ro.product.vendor.marketname",
+            "ro.product.system.marketname",
+            "ro.vendor.oplus.market.name",
+            "ro.oplus.market.name",
+            "ro.config.marketing_name",
+            "ro.vivo.market.name"
+        };
+        for (String prop : marketProps) {
+            String market = cleanCandidate(getSystemProp(prop));
+            if (!market.isEmpty()) {
+                return market;
+            }
+        }
+
+        if (!fallbackSetting.isEmpty()) return fallbackSetting;
 
         String manufacturer = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
         String model = Build.MODEL != null ? Build.MODEL.trim() : "";

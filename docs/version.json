@@ -1,8 +1,8 @@
 {
-  "version": "1.3.2",
-  "versionCode": 9,
+  "version": "1.3.3",
+  "versionCode": 10,
   "releasedAt": "2026-12-17",
-  "notes": "التعرف التلقائي على اسم الجهاز الحقيقي من إعدادات الهاتف والكمبيوتر (مثل POCO، Galaxy Note، Redmi، واسم الكمبيوتر) عند أول تشغيل.",
+  "notes": "تحسين قراءة الاسم التسويقي والحقيقي لأجهزة شاومي وبوكو وريدمي (HyperOS/MIUI) وأوبو وهواوي (مثل POCO X8 Pro Max بدلاً من رقم الموديل الداخلي).",
   "apkUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.apk",
   "exeUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.exe",
   "pageUrl": "https://adil499.github.io/naqil/"
