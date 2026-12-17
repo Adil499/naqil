@@ -1,0 +1,1773 @@
+(function () {
+  'use strict';
+
+  const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
+  const CHUNK_SIZE = 16384; // 16KB
+  const BUFFER_LOW_THRESHOLD = 65536; // 64KB
+  const BUFFER_HIGH_WATER = 262144; // 256KB
+
+  const STORAGE_KEYS = {
+    DEVICE_ID: 'localdrop_device_id',
+    DEVICE_NAME: 'localdrop_device_name',
+  };
+
+  const state = {
+    myId: '',
+    myName: '',
+    ws: null,
+    wsConnected: false,
+    room: 'local-lan',
+    isLocalRoom: true,
+    onlinePeers: new Map(), // peerId -> { deviceId, name, room }
+    savedContacts: [], // from IndexedDB
+    activePeerId: null,
+    sessions: new Map(), // peerId -> PeerSession
+    pendingRequestsQueue: [],
+    currentModalRequest: null,
+    deferredInstallPrompt: null,
+    activeBlobUrls: new Set(),
+    mediaRecorder: null,
+    recordChunks: [],
+    recordStream: null,
+    recordStartTime: 0,
+    recordTimerInterval: null,
+    recordCancelled: false,
+  };
+
+  // DOM References
+  const el = {
+    app: document.getElementById('app'),
+    wsDot: document.getElementById('wsDot'),
+    roomStatusText: document.getElementById('roomStatusText'),
+    openMobileQrBtn: document.getElementById('openMobileQrBtn'),
+    installPwaBtn: document.getElementById('installPwaBtn'),
+    myAvatar: document.getElementById('myAvatar'),
+    myNameInput: document.getElementById('myNameInput'),
+    saveNameBtn: document.getElementById('saveNameBtn'),
+    myDeviceId: document.getElementById('myDeviceId'),
+    copyIdBtn: document.getElementById('copyIdBtn'),
+    manualConnectForm: document.getElementById('manualConnectForm'),
+    manualPeerIdInput: document.getElementById('manualPeerIdInput'),
+    onlineCountBadge: document.getElementById('onlineCountBadge'),
+    onlinePeersList: document.getElementById('onlinePeersList'),
+    savedCountBadge: document.getElementById('savedCountBadge'),
+    savedChatsList: document.getElementById('savedChatsList'),
+    emptyState: document.getElementById('emptyState'),
+    activeChatView: document.getElementById('activeChatView'),
+    backToSidebarBtn: document.getElementById('backToSidebarBtn'),
+    chatPeerAvatar: document.getElementById('chatPeerAvatar'),
+    chatPeerName: document.getElementById('chatPeerName'),
+    chatPeerIdBadge: document.getElementById('chatPeerIdBadge'),
+    p2pStatusDot: document.getElementById('p2pStatusDot'),
+    p2pStatusText: document.getElementById('p2pStatusText'),
+    reconnectBtn: document.getElementById('reconnectBtn'),
+    trustToggleBtn: document.getElementById('trustToggleBtn'),
+    trustToggleLabel: document.getElementById('trustToggleLabel'),
+    deleteChatBtn: document.getElementById('deleteChatBtn'),
+    messagesContainer: document.getElementById('messagesContainer'),
+    messagesList: document.getElementById('messagesList'),
+    dropZoneOverlay: document.getElementById('dropZoneOverlay'),
+    offlineBanner: document.getElementById('offlineBanner'),
+    normalComposer: document.getElementById('normalComposer'),
+    recordingBar: document.getElementById('recordingBar'),
+    fileInput: document.getElementById('fileInput'),
+    imageInput: document.getElementById('imageInput'),
+    attachImageBtn: document.getElementById('attachImageBtn'),
+    attachFileBtn: document.getElementById('attachFileBtn'),
+    messageInput: document.getElementById('messageInput'),
+    recordBtn: document.getElementById('recordBtn'),
+    sendBtn: document.getElementById('sendBtn'),
+    cancelRecordBtn: document.getElementById('cancelRecordBtn'),
+    recordTimer: document.getElementById('recordTimer'),
+    sendRecordBtn: document.getElementById('sendRecordBtn'),
+    connectRequestModal: document.getElementById('connectRequestModal'),
+    reqPeerName: document.getElementById('reqPeerName'),
+    reqPeerId: document.getElementById('reqPeerId'),
+    alwaysTrustCheckbox: document.getElementById('alwaysTrustCheckbox'),
+    acceptConnectBtn: document.getElementById('acceptConnectBtn'),
+    rejectConnectBtn: document.getElementById('rejectConnectBtn'),
+    imageLightbox: document.getElementById('imageLightbox'),
+    lightboxImg: document.getElementById('lightboxImg'),
+    lightboxFilename: document.getElementById('lightboxFilename'),
+    lightboxDownloadBtn: document.getElementById('lightboxDownloadBtn'),
+    lightboxCloseBtn: document.getElementById('lightboxCloseBtn'),
+    mobileAppModal: document.getElementById('mobileAppModal'),
+    closeMobileQrBtn: document.getElementById('closeMobileQrBtn'),
+    mobileQrImg: document.getElementById('mobileQrImg'),
+    lanInterfaceSelect: document.getElementById('lanInterfaceSelect'),
+    mobileLanUrlText: document.getElementById('mobileLanUrlText'),
+    copyLanUrlBtn: document.getElementById('copyLanUrlBtn'),
+    toastContainer: document.getElementById('toastContainer'),
+  };
+
+  // ==================== Utilities ====================
+
+  function generateDeviceId() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    const randomBytes = new Uint8Array(5);
+    crypto.getRandomValues(randomBytes);
+    for (let i = 0; i < 5; i++) {
+      code += chars[randomBytes[i] % chars.length];
+    }
+    return `DEV-${code}`;
+  }
+
+  function detectDefaultDeviceName() {
+    const ua = navigator.userAgent || '';
+    if (/Android/i.test(ua)) return 'هاتف أندرويد';
+    if (/iPhone|iPad|iPod/i.test(ua)) return 'جهاز iOS';
+    if (/Windows/i.test(ua)) return 'حاسوب ويندوز';
+    if (/Mac/i.test(ua)) return 'جهاز ماك';
+    if (/Linux/i.test(ua)) return 'جهاز لينكس';
+    return 'جهازي';
+  }
+
+  function getInitial(name) {
+    const trimmed = String(name || 'ج').trim();
+    return trimmed ? trimmed[0].toUpperCase() : 'ج';
+  }
+
+  function formatTime(ts) {
+    if (!ts) return '';
+    try {
+      return new Intl.DateTimeFormat('ar', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(ts));
+    } catch {
+      const d = new Date(ts);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+  }
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let idx = 0;
+    let val = bytes;
+    while (val >= 1024 && idx < units.length - 1) {
+      val /= 1024;
+      idx++;
+    }
+    return `${val < 10 && idx > 0 ? val.toFixed(1) : Math.round(val)} ${units[idx]}`;
+  }
+
+  function formatDuration(sec) {
+    const s = Math.max(0, Math.round(sec || 0));
+    const mins = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+
+  function showToast(message, variant = 'info', duration = 3800) {
+    const toast = document.createElement('div');
+    toast.className = `toast ${variant}`;
+    toast.textContent = message;
+    el.toastContainer.appendChild(toast);
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transition = 'opacity 0.2s';
+      setTimeout(() => toast.remove(), 220);
+    }, duration);
+  }
+
+  function createTrackedBlobUrl(blob) {
+    const url = URL.createObjectURL(blob);
+    state.activeBlobUrls.add(url);
+    return url;
+  }
+
+  function revokeActiveBlobUrls() {
+    for (const url of state.activeBlobUrls) {
+      URL.revokeObjectURL(url);
+    }
+    state.activeBlobUrls.clear();
+  }
+
+  function scrollToBottom() {
+    requestAnimationFrame(() => {
+      el.messagesContainer.scrollTop = el.messagesContainer.scrollHeight;
+    });
+  }
+
+  // ==================== Identity & LocalStorage ====================
+
+  function loadIdentity() {
+    let id = localStorage.getItem(STORAGE_KEYS.DEVICE_ID);
+    if (!id) {
+      id = generateDeviceId();
+      localStorage.setItem(STORAGE_KEYS.DEVICE_ID, id);
+    }
+
+    let name = localStorage.getItem(STORAGE_KEYS.DEVICE_NAME);
+    if (!name) {
+      name = detectDefaultDeviceName();
+      localStorage.setItem(STORAGE_KEYS.DEVICE_NAME, name);
+    }
+
+    state.myId = id;
+    state.myName = name;
+    el.myDeviceId.textContent = id;
+    el.myNameInput.value = name;
+    el.myAvatar.textContent = getInitial(name);
+  }
+
+  function saveDeviceName() {
+    const nextName = el.myNameInput.value.trim();
+    if (!nextName) {
+      el.myNameInput.value = state.myName;
+      showToast('لا يمكن أن يكون اسم الجهاز فارغاً', 'warning');
+      return;
+    }
+    state.myName = nextName;
+    localStorage.setItem(STORAGE_KEYS.DEVICE_NAME, nextName);
+    el.myAvatar.textContent = getInitial(nextName);
+    sendSignal({ type: 'update-name', name: nextName });
+    showToast('تم تحديث اسم الجهاز بنجاح', 'success');
+  }
+
+  // ==================== Signaling WebSocket ====================
+
+  let reconnectTimer = null;
+
+  function connectSignaling() {
+    if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${proto}//${location.host}`;
+    updateWsStatus('connecting', 'جاري الاتصال بخادم الإشارة...');
+
+    const ws = new WebSocket(wsUrl);
+    state.ws = ws;
+
+    ws.onopen = () => {
+      state.wsConnected = true;
+      sendSignal({
+        type: 'register',
+        deviceId: state.myId,
+        name: state.myName,
+      });
+    };
+
+    ws.onmessage = (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      handleSignalMessage(msg);
+    };
+
+    ws.onclose = () => {
+      state.wsConnected = false;
+      updateWsStatus('offline', 'انقطع الاتصال بالخادم — جاري المحاولة...');
+      scheduleWsReconnect();
+    };
+
+    ws.onerror = () => {
+      state.wsConnected = false;
+    };
+  }
+
+  function scheduleWsReconnect() {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connectSignaling();
+    }, 2500);
+  }
+
+  function sendSignal(payload) {
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
+  }
+
+  function updateWsStatus(status, label) {
+    el.wsDot.className = `status-dot ${status}`;
+    el.roomStatusText.textContent = label;
+  }
+
+  async function handleSignalMessage(msg) {
+    switch (msg.type) {
+      case 'registered': {
+        state.room = msg.room;
+        state.isLocalRoom = Boolean(msg.isLocal);
+        const roomLabel = state.isLocalRoom ? 'متصل بشبكة الواي فاي المحلية' : 'متصل عبر الإنترنت (غرفة الشبكة)';
+        updateWsStatus('online', roomLabel);
+        break;
+      }
+
+      case 'peers-list': {
+        state.onlinePeers.clear();
+        for (const p of msg.peers || []) {
+          if (p.deviceId && p.deviceId !== state.myId) {
+            state.onlinePeers.set(p.deviceId, p);
+          }
+        }
+        renderSidebar();
+        updateActiveChatHeader();
+        break;
+      }
+
+      case 'peer-found': {
+        if (msg.peer && msg.peer.deviceId) {
+          initiateConnection(msg.peer.deviceId, msg.peer.name);
+        }
+        break;
+      }
+
+      case 'peer-offline': {
+        const targetId = msg.targetId;
+        const session = state.sessions.get(targetId);
+        if (session && session.state === 'requesting') {
+          session.state = 'disconnected';
+          updateActiveChatHeader();
+        }
+        showToast(`الجهاز (${targetId}) غير متصل حالياً بخادم الإشارة`, 'warning');
+        break;
+      }
+
+      case 'connect-request': {
+        await onIncomingConnectRequest(msg.fromId, msg.fromName || msg.fromId);
+        break;
+      }
+
+      case 'connect-response': {
+        await onConnectResponse(msg.fromId, msg.fromName, Boolean(msg.accepted));
+        break;
+      }
+
+      case 'webrtc-offer': {
+        await onWebRTCOffer(msg.fromId, msg.fromName, msg.sdp);
+        break;
+      }
+
+      case 'webrtc-answer': {
+        await onWebRTCAnswer(msg.fromId, msg.sdp);
+        break;
+      }
+
+      case 'ice-candidate': {
+        await onRemoteIceCandidate(msg.fromId, msg.candidate);
+        break;
+      }
+
+      case 'peer-hangup': {
+        closePeerSession(msg.fromId);
+        showToast(`أنهى الجهاز (${msg.fromId}) الاتصال المباشر`, 'info');
+        break;
+      }
+    }
+  }
+
+  // ==================== Session & WebRTC P2P ====================
+
+  function getOrCreateSession(peerId, peerName) {
+    let session = state.sessions.get(peerId);
+    if (!session) {
+      session = {
+        peerId,
+        peerName: peerName || peerId,
+        pc: null,
+        dc: null,
+        state: 'disconnected', // disconnected | requesting | connecting | connected
+        pendingCandidates: [],
+        remoteDescSet: false,
+        incomingTransfers: new Map(),
+      };
+      state.sessions.set(peerId, session);
+    } else if (peerName && peerName !== peerId) {
+      session.peerName = peerName;
+    }
+    return session;
+  }
+
+  function closePeerSession(peerId) {
+    const session = state.sessions.get(peerId);
+    if (!session) return;
+    if (session.dc) {
+      try {
+        session.dc.onopen = null;
+        session.dc.onclose = null;
+        session.dc.onerror = null;
+        session.dc.onmessage = null;
+        session.dc.close();
+      } catch {}
+      session.dc = null;
+    }
+    if (session.pc) {
+      try {
+        session.pc.onicecandidate = null;
+        session.pc.ondatachannel = null;
+        session.pc.onconnectionstatechange = null;
+        session.pc.oniceconnectionstatechange = null;
+        session.pc.close();
+      } catch {}
+      session.pc = null;
+    }
+    session.state = 'disconnected';
+    session.pendingCandidates = [];
+    session.remoteDescSet = false;
+    session.incomingTransfers.clear();
+    renderSidebar();
+    updateActiveChatHeader();
+  }
+
+  function resolvePeerDisplayName(peerId) {
+    const online = state.onlinePeers.get(peerId);
+    if (online && online.name) return online.name;
+    const saved = state.savedContacts.find((c) => c.peerId === peerId);
+    if (saved && saved.name) return saved.name;
+    const session = state.sessions.get(peerId);
+    if (session && session.peerName) return session.peerName;
+    return peerId;
+  }
+
+  async function initiateConnection(peerId, peerName) {
+    if (!peerId || peerId === state.myId) {
+      showToast('لا يمكنك الاتصال بنفس جهازك', 'warning');
+      return;
+    }
+
+    const name = peerName || resolvePeerDisplayName(peerId);
+    const session = getOrCreateSession(peerId, name);
+
+    await LocalDropDB.upsertContact({
+      peerId,
+      name,
+      updatedAt: Date.now(),
+    });
+    await refreshSavedContacts();
+    await openChat(peerId);
+
+    if (session.state === 'connected' && session.dc && session.dc.readyState === 'open') {
+      return;
+    }
+
+    if (!state.wsConnected) {
+      showToast('غير متصل بخادم الإشارة حالياً', 'warning');
+      return;
+    }
+
+    closePeerSession(peerId);
+    const freshSession = getOrCreateSession(peerId, name);
+    freshSession.state = 'requesting';
+    updateActiveChatHeader();
+
+    sendSignal({
+      type: 'connect-request',
+      targetId: peerId,
+    });
+  }
+
+  async function onIncomingConnectRequest(fromId, fromName) {
+    const session = getOrCreateSession(fromId, fromName);
+    await LocalDropDB.upsertContact({
+      peerId: fromId,
+      name: fromName,
+      updatedAt: Date.now(),
+    });
+    await refreshSavedContacts();
+
+    const trusted = await LocalDropDB.isTrusted(fromId);
+    if (trusted) {
+      closePeerSession(fromId);
+      const nextSession = getOrCreateSession(fromId, fromName);
+      nextSession.state = 'connecting';
+      sendSignal({
+        type: 'connect-response',
+        targetId: fromId,
+        accepted: true,
+      });
+      showToast(`تم قبول اتصال موثوق تلقائياً من ${fromName}`, 'success');
+      updateActiveChatHeader();
+      return;
+    }
+
+    // Queue modal if already open or duplicate
+    const alreadyQueued =
+      (state.currentModalRequest && state.currentModalRequest.fromId === fromId) ||
+      state.pendingRequestsQueue.some((r) => r.fromId === fromId);
+
+    if (!alreadyQueued) {
+      state.pendingRequestsQueue.push({ fromId, fromName });
+    }
+    processRequestModalQueue();
+  }
+
+  function processRequestModalQueue() {
+    if (state.currentModalRequest || state.pendingRequestsQueue.length === 0) return;
+
+    const req = state.pendingRequestsQueue.shift();
+    state.currentModalRequest = req;
+    el.reqPeerName.textContent = req.fromName;
+    el.reqPeerId.textContent = req.fromId;
+    el.alwaysTrustCheckbox.checked = false;
+    el.connectRequestModal.classList.remove('hidden');
+  }
+
+  async function handleModalDecision(accepted) {
+    const req = state.currentModalRequest;
+    if (!req) return;
+
+    const trustChecked = el.alwaysTrustCheckbox.checked;
+    el.connectRequestModal.classList.add('hidden');
+    state.currentModalRequest = null;
+
+    if (accepted) {
+      if (trustChecked) {
+        await LocalDropDB.trustDevice(req.fromId, req.fromName);
+      }
+      closePeerSession(req.fromId);
+      const session = getOrCreateSession(req.fromId, req.fromName);
+      session.state = 'connecting';
+      sendSignal({
+        type: 'connect-response',
+        targetId: req.fromId,
+        accepted: true,
+      });
+      await openChat(req.fromId);
+    } else {
+      sendSignal({
+        type: 'connect-response',
+        targetId: req.fromId,
+        accepted: false,
+      });
+    }
+
+    processRequestModalQueue();
+  }
+
+  function createPeerConnection(peerId, peerName) {
+    closePeerSession(peerId);
+    const session = getOrCreateSession(peerId, peerName);
+    session.state = 'connecting';
+
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    session.pc = pc;
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        sendSignal({
+          type: 'ice-candidate',
+          targetId: peerId,
+          candidate: event.candidate,
+        });
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      const st = pc.connectionState;
+      if (st === 'failed' || st === 'closed' || st === 'disconnected') {
+        if (session.pc === pc) {
+          session.state = 'disconnected';
+          renderSidebar();
+          updateActiveChatHeader();
+        }
+      }
+    };
+
+    pc.ondatachannel = (event) => {
+      attachDataChannel(session, event.channel);
+    };
+
+    updateActiveChatHeader();
+    return session;
+  }
+
+  function attachDataChannel(session, dc) {
+    session.dc = dc;
+    dc.binaryType = 'arraybuffer';
+    dc.bufferedAmountLowThreshold = BUFFER_LOW_THRESHOLD;
+
+    dc.onopen = async () => {
+      session.state = 'connected';
+      await LocalDropDB.upsertContact({
+        peerId: session.peerId,
+        name: resolvePeerDisplayName(session.peerId),
+      });
+      await refreshSavedContacts();
+      renderSidebar();
+      updateActiveChatHeader();
+      showToast(`تم إنشاء اتصال P2P مباشر مع ${resolvePeerDisplayName(session.peerId)}`, 'success');
+    };
+
+    dc.onclose = () => {
+      session.state = 'disconnected';
+      renderSidebar();
+      updateActiveChatHeader();
+    };
+
+    dc.onerror = () => {
+      session.state = 'disconnected';
+      updateActiveChatHeader();
+    };
+
+    dc.onmessage = async (event) => {
+      await handleDataChannelMessage(session, event.data);
+    };
+  }
+
+  async function onConnectResponse(fromId, fromName, accepted) {
+    const session = getOrCreateSession(fromId, fromName);
+    if (!accepted) {
+      closePeerSession(fromId);
+      showToast(`تم رفض طلب الاتصال من ${fromName || fromId}`, 'warning');
+      return;
+    }
+
+    try {
+      const nextSession = createPeerConnection(fromId, fromName);
+      const dc = nextSession.pc.createDataChannel('localdrop', { ordered: true });
+      attachDataChannel(nextSession, dc);
+
+      const offer = await nextSession.pc.createOffer();
+      await nextSession.pc.setLocalDescription(offer);
+
+      sendSignal({
+        type: 'webrtc-offer',
+        targetId: fromId,
+        sdp: nextSession.pc.localDescription,
+      });
+    } catch (err) {
+      console.error('Offer error:', err);
+      closePeerSession(fromId);
+      showToast('حدث خطأ أثناء بدء اتصال WebRTC', 'warning');
+    }
+  }
+
+  async function onWebRTCOffer(fromId, fromName, sdp) {
+    try {
+      const session = createPeerConnection(fromId, fromName);
+      await session.pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      session.remoteDescSet = true;
+
+      for (const cand of session.pendingCandidates) {
+        await session.pc.addIceCandidate(new RTCIceCandidate(cand));
+      }
+      session.pendingCandidates = [];
+
+      const answer = await session.pc.createAnswer();
+      await session.pc.setLocalDescription(answer);
+
+      sendSignal({
+        type: 'webrtc-answer',
+        targetId: fromId,
+        sdp: session.pc.localDescription,
+      });
+    } catch (err) {
+      console.error('Answer error:', err);
+      closePeerSession(fromId);
+    }
+  }
+
+  async function onWebRTCAnswer(fromId, sdp) {
+    const session = state.sessions.get(fromId);
+    if (!session || !session.pc) return;
+    try {
+      await session.pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      session.remoteDescSet = true;
+      for (const cand of session.pendingCandidates) {
+        await session.pc.addIceCandidate(new RTCIceCandidate(cand));
+      }
+      session.pendingCandidates = [];
+    } catch (err) {
+      console.error('Set remote answer error:', err);
+    }
+  }
+
+  async function onRemoteIceCandidate(fromId, candidate) {
+    if (!candidate) return;
+    const session = state.sessions.get(fromId);
+    if (!session || !session.pc) return;
+    if (session.remoteDescSet) {
+      try {
+        await session.pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (err) {
+        console.warn('Failed adding ICE candidate:', err);
+      }
+    } else {
+      session.pendingCandidates.push(candidate);
+    }
+  }
+
+  // ==================== Messaging & Binary Chunking ====================
+
+  function ensureActiveDataChannel() {
+    if (!state.activePeerId) return null;
+    const session = state.sessions.get(state.activePeerId);
+    if (!session || !session.dc || session.dc.readyState !== 'open') {
+      showToast('الاتصال المباشر P2P غير نشط. اضغط «اتصال P2P» أولاً.', 'warning');
+      return null;
+    }
+    return session;
+  }
+
+  async function sendTextMessage() {
+    const text = el.messageInput.value.trim();
+    if (!text) return;
+
+    const session = ensureActiveDataChannel();
+    if (!session) return;
+
+    const msgId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const timestamp = Date.now();
+    const payload = {
+      type: 'text',
+      id: msgId,
+      text,
+      timestamp,
+    };
+
+    try {
+      session.dc.send(JSON.stringify(payload));
+    } catch (err) {
+      showToast('تعذر إرسال الرسالة عبر القناة المباشرة', 'warning');
+      return;
+    }
+
+    el.messageInput.value = '';
+    autoResizeTextarea();
+    updateComposerActionButton();
+
+    const record = {
+      id: msgId,
+      peerId: session.peerId,
+      sender: 'me',
+      type: 'text',
+      text,
+      timestamp,
+    };
+
+    await LocalDropDB.saveMessage(record);
+    await LocalDropDB.upsertContact({
+      peerId: session.peerId,
+      name: resolvePeerDisplayName(session.peerId),
+      lastMessage: text,
+      lastMessageTime: timestamp,
+      unreadCount: 0,
+      updatedAt: timestamp,
+    });
+    await refreshSavedContacts();
+    appendMessageBubble(record);
+    scrollToBottom();
+  }
+
+  function waitForLowBuffer(dc) {
+    return new Promise((resolve, reject) => {
+      if (dc.readyState !== 'open') {
+        reject(new Error('DataChannel closed'));
+        return;
+      }
+      if (dc.bufferedAmount <= BUFFER_HIGH_WATER) {
+        resolve();
+        return;
+      }
+
+      const cleanup = () => {
+        dc.removeEventListener('bufferedamountlow', onLow);
+        dc.removeEventListener('close', onClose);
+      };
+
+      const onLow = () => {
+        cleanup();
+        resolve();
+      };
+
+      const onClose = () => {
+        cleanup();
+        reject(new Error('DataChannel closed during transfer'));
+      };
+
+      dc.addEventListener('bufferedamountlow', onLow);
+      dc.addEventListener('close', onClose);
+    });
+  }
+
+  function encodeChunkFrame(transferId, chunkBuffer) {
+    const idBytes = new TextEncoder().encode(transferId);
+    const frame = new Uint8Array(1 + idBytes.length + chunkBuffer.byteLength);
+    frame[0] = idBytes.length;
+    frame.set(idBytes, 1);
+    frame.set(new Uint8Array(chunkBuffer), 1 + idBytes.length);
+    return frame.buffer;
+  }
+
+  function decodeChunkFrame(arrayBuffer) {
+    const view = new Uint8Array(arrayBuffer);
+    const idLen = view[0];
+    const idBytes = view.slice(1, 1 + idLen);
+    const transferId = new TextDecoder().decode(idBytes);
+    const payload = arrayBuffer.slice(1 + idLen);
+    return { transferId, payload };
+  }
+
+  async function sendBinaryFile(fileOrBlob, { name, mimeType, category, duration = 0 }) {
+    const session = ensureActiveDataChannel();
+    if (!session) return;
+
+    const dc = session.dc;
+    const transferId = `tr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const timestamp = Date.now();
+    const totalSize = fileOrBlob.size;
+    const totalChunks = Math.max(1, Math.ceil(totalSize / CHUNK_SIZE));
+
+    const progressBubble = createProgressBubble({
+      sender: 'me',
+      name,
+      totalSize,
+      category,
+      timestamp,
+    });
+    el.messagesList.appendChild(progressBubble.row);
+    scrollToBottom();
+
+    const startPayload = {
+      type: 'file-start',
+      transferId,
+      name,
+      size: totalSize,
+      mimeType: mimeType || 'application/octet-stream',
+      category,
+      totalChunks,
+      duration,
+      timestamp,
+    };
+
+    try {
+      dc.send(JSON.stringify(startPayload));
+
+      const fullBuffer = await fileOrBlob.arrayBuffer();
+      let sentBytes = 0;
+      let chunkIdx = 0;
+
+      for (let offset = 0; offset < fullBuffer.byteLength; offset += CHUNK_SIZE) {
+        if (dc.readyState !== 'open') {
+          throw new Error('Channel closed');
+        }
+        if (dc.bufferedAmount > BUFFER_HIGH_WATER) {
+          await waitForLowBuffer(dc);
+        }
+
+        const chunk = fullBuffer.slice(offset, offset + CHUNK_SIZE);
+        const frame = encodeChunkFrame(transferId, chunk);
+        dc.send(frame);
+
+        sentBytes += chunk.byteLength;
+        chunkIdx++;
+        progressBubble.update(sentBytes, totalSize);
+
+        // Yield occasionally so UI progress repaints smoothly on huge files
+        if (chunkIdx % 16 === 0) {
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+
+      if (fullBuffer.byteLength === 0) {
+        progressBubble.update(0, 0);
+      }
+
+      dc.send(JSON.stringify({ type: 'file-end', transferId }));
+
+      const storedBlob =
+        fileOrBlob instanceof Blob
+          ? new Blob([fileOrBlob], { type: mimeType || fileOrBlob.type })
+          : new Blob([fullBuffer], { type: mimeType });
+
+      const record = {
+        id: transferId,
+        peerId: session.peerId,
+        sender: 'me',
+        type: category,
+        blob: storedBlob,
+        fileName: name,
+        fileSize: totalSize,
+        mimeType: mimeType || 'application/octet-stream',
+        duration,
+        timestamp,
+      };
+
+      await LocalDropDB.saveMessage(record);
+      await LocalDropDB.upsertContact({
+        peerId: session.peerId,
+        name: resolvePeerDisplayName(session.peerId),
+        lastMessage: previewLabelForMessage(record),
+        lastMessageTime: timestamp,
+        unreadCount: 0,
+        updatedAt: timestamp,
+      });
+      await refreshSavedContacts();
+
+      const finalRow = buildMessageRow(record);
+      progressBubble.row.replaceWith(finalRow);
+      scrollToBottom();
+    } catch (err) {
+      console.error('File send failed:', err);
+      progressBubble.fail('فشل الإرسال (انقطع الاتصال)');
+      showToast(`فشل إرسال ${name}`, 'warning');
+    }
+  }
+
+  async function handleDataChannelMessage(session, data) {
+    if (typeof data === 'string') {
+      let msg;
+      try {
+        msg = JSON.parse(data);
+      } catch {
+        return;
+      }
+
+      if (msg.type === 'text') {
+        const record = {
+          id: msg.id || `msg-${Date.now()}`,
+          peerId: session.peerId,
+          sender: 'peer',
+          type: 'text',
+          text: msg.text || '',
+          timestamp: msg.timestamp || Date.now(),
+        };
+
+        const isViewing = state.activePeerId === session.peerId;
+        await LocalDropDB.saveMessage(record);
+        await LocalDropDB.upsertContact({
+          peerId: session.peerId,
+          name: resolvePeerDisplayName(session.peerId),
+          lastMessage: record.text,
+          lastMessageTime: record.timestamp,
+          updatedAt: record.timestamp,
+        });
+        if (!isViewing) {
+          await LocalDropDB.incrementUnread(session.peerId);
+        }
+        await refreshSavedContacts();
+
+        if (isViewing) {
+          appendMessageBubble(record);
+          scrollToBottom();
+        } else {
+          showToast(`رسالة جديدة من ${resolvePeerDisplayName(session.peerId)}`, 'info');
+        }
+        return;
+      }
+
+      if (msg.type === 'file-start') {
+        const isViewing = state.activePeerId === session.peerId;
+        let progressBubble = null;
+        if (isViewing) {
+          progressBubble = createProgressBubble({
+            sender: 'peer',
+            name: msg.name,
+            totalSize: msg.size,
+            category: msg.category,
+            timestamp: msg.timestamp || Date.now(),
+          });
+          el.messagesList.appendChild(progressBubble.row);
+          scrollToBottom();
+        }
+
+        session.incomingTransfers.set(msg.transferId, {
+          meta: msg,
+          chunks: [],
+          receivedBytes: 0,
+          progressBubble,
+        });
+        return;
+      }
+
+      if (msg.type === 'file-end') {
+        const transfer = session.incomingTransfers.get(msg.transferId);
+        if (!transfer) return;
+        session.incomingTransfers.delete(msg.transferId);
+
+        const { meta, chunks, progressBubble } = transfer;
+        const blob = new Blob(chunks, { type: meta.mimeType || 'application/octet-stream' });
+
+        const record = {
+          id: msg.transferId,
+          peerId: session.peerId,
+          sender: 'peer',
+          type: meta.category || 'file',
+          blob,
+          fileName: meta.name || 'ملف',
+          fileSize: meta.size || blob.size,
+          mimeType: meta.mimeType || 'application/octet-stream',
+          duration: meta.duration || 0,
+          timestamp: meta.timestamp || Date.now(),
+        };
+
+        const isViewing = state.activePeerId === session.peerId;
+        await LocalDropDB.saveMessage(record);
+        await LocalDropDB.upsertContact({
+          peerId: session.peerId,
+          name: resolvePeerDisplayName(session.peerId),
+          lastMessage: previewLabelForMessage(record),
+          lastMessageTime: record.timestamp,
+          updatedAt: record.timestamp,
+        });
+        if (!isViewing) {
+          await LocalDropDB.incrementUnread(session.peerId);
+        }
+        await refreshSavedContacts();
+
+        if (isViewing) {
+          const finalRow = buildMessageRow(record);
+          if (progressBubble && progressBubble.row.isConnected) {
+            progressBubble.row.replaceWith(finalRow);
+          } else {
+            el.messagesList.appendChild(finalRow);
+          }
+          scrollToBottom();
+        } else {
+          showToast(`استلمت ${previewLabelForMessage(record)} من ${resolvePeerDisplayName(session.peerId)}`, 'info');
+        }
+      }
+      return;
+    }
+
+    // Binary chunk
+    const buffer = data instanceof Blob ? await data.arrayBuffer() : data;
+    if (!(buffer instanceof ArrayBuffer)) return;
+
+    const { transferId, payload } = decodeChunkFrame(buffer);
+    const transfer = session.incomingTransfers.get(transferId);
+    if (!transfer) return;
+
+    transfer.chunks.push(payload);
+    transfer.receivedBytes += payload.byteLength;
+    if (transfer.progressBubble && transfer.progressBubble.row.isConnected) {
+      transfer.progressBubble.update(transfer.receivedBytes, transfer.meta.size);
+    }
+  }
+
+  function previewLabelForMessage(msg) {
+    if (msg.type === 'text') return msg.text;
+    if (msg.type === 'image') return 'صورة';
+    if (msg.type === 'audio') return 'رسالة صوتية';
+    return `ملف: ${msg.fileName || 'مرفق'}`;
+  }
+
+  // ==================== Voice Notes Recording ====================
+
+  function pickSupportedAudioMime() {
+    if (typeof MediaRecorder === 'undefined') return '';
+    const candidates = [
+      'audio/webm;codecs=opus',
+      'audio/webm',
+      'audio/mp4',
+      'audio/ogg;codecs=opus',
+    ];
+    for (const type of candidates) {
+      if (MediaRecorder.isTypeSupported(type)) return type;
+    }
+    return '';
+  }
+
+  async function startVoiceRecording() {
+    const session = ensureActiveDataChannel();
+    if (!session) return;
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast(
+        'تعذر الوصول للميكروفون: المتصفح يمنع تسجيل الصوت عبر اتصال HTTP غير مشفر على الشبكة. استخدم HTTPS أو localhost لتفعيل التسجيل.',
+        'warning',
+        6000
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = pickSupportedAudioMime();
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+      state.recordStream = stream;
+      state.mediaRecorder = recorder;
+      state.recordChunks = [];
+      state.recordCancelled = false;
+      state.recordStartTime = Date.now();
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          state.recordChunks.push(e.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        stopRecordingStream();
+        const elapsedSec = Math.max(1, Math.round((Date.now() - state.recordStartTime) / 1000));
+        const finalMime = recorder.mimeType || mimeType || 'audio/webm';
+        const ext = finalMime.includes('mp4') ? 'm4a' : finalMime.includes('ogg') ? 'ogg' : 'webm';
+        const chunks = state.recordChunks;
+        const wasCancelled = state.recordCancelled;
+        state.recordChunks = [];
+        state.mediaRecorder = null;
+
+        toggleRecordingUI(false);
+
+        if (wasCancelled || chunks.length === 0) return;
+
+        const audioBlob = new Blob(chunks, { type: finalMime });
+        await sendBinaryFile(audioBlob, {
+          name: `voice-${Date.now()}.${ext}`,
+          mimeType: finalMime,
+          category: 'audio',
+          duration: elapsedSec,
+        });
+      };
+
+      recorder.start(250);
+      toggleRecordingUI(true);
+    } catch (err) {
+      stopRecordingStream();
+      const isSecurityOrDenied =
+        err && (err.name === 'NotAllowedError' || err.name === 'SecurityError' || err.name === 'PermissionDeniedError');
+      if (isSecurityOrDenied && location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+        showToast(
+          'تم حظر الميكروفون لأن الاتصال غير مشفر (HTTP). افتح الموقع عبر localhost أو HTTPS لتسجيل الصوت.',
+          'warning',
+          6000
+        );
+      } else {
+        showToast('تعذر تشغيل الميكروفون. تأكد من منح صلاحية الوصول للصوت.', 'warning', 4500);
+      }
+    }
+  }
+
+  function stopRecordingStream() {
+    if (state.recordTimerInterval) {
+      clearInterval(state.recordTimerInterval);
+      state.recordTimerInterval = null;
+    }
+    if (state.recordStream) {
+      for (const track of state.recordStream.getTracks()) {
+        track.stop();
+      }
+      state.recordStream = null;
+    }
+  }
+
+  function toggleRecordingUI(active) {
+    if (active) {
+      el.normalComposer.classList.add('hidden');
+      el.recordingBar.classList.remove('hidden');
+      el.recordTimer.textContent = '00:00';
+      state.recordTimerInterval = setInterval(() => {
+        const secs = Math.floor((Date.now() - state.recordStartTime) / 1000);
+        el.recordTimer.textContent = formatDuration(secs);
+      }, 300);
+    } else {
+      el.recordingBar.classList.add('hidden');
+      el.normalComposer.classList.remove('hidden');
+    }
+  }
+
+  function finishVoiceRecording(cancel) {
+    state.recordCancelled = cancel;
+    if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
+      state.mediaRecorder.stop();
+    } else {
+      stopRecordingStream();
+      toggleRecordingUI(false);
+    }
+  }
+
+  // ==================== Rendering UI ====================
+
+  async function refreshSavedContacts() {
+    state.savedContacts = await LocalDropDB.getContacts();
+    renderSidebar();
+  }
+
+  function renderSidebar() {
+    // 1. Online Peers on Router / Room
+    const onlineArr = Array.from(state.onlinePeers.values());
+    el.onlineCountBadge.textContent = String(onlineArr.length);
+    el.onlinePeersList.innerHTML = '';
+
+    if (onlineArr.length === 0) {
+      el.onlinePeersList.innerHTML = '<div class="empty-list-hint">لا توجد أجهزة أخرى متصلة على نفس الشبكة حالياً</div>';
+    } else {
+      for (const peer of onlineArr) {
+        const session = state.sessions.get(peer.deviceId);
+        const isConnected = session && session.state === 'connected';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `peer-item ${state.activePeerId === peer.deviceId ? 'active' : ''}`;
+        btn.innerHTML = `
+          <div class="peer-avatar-wrap">
+            <div class="device-avatar">${escapeHtml(getInitial(peer.name))}</div>
+            <span class="peer-online-ring"></span>
+          </div>
+          <div class="peer-item-body">
+            <div class="peer-item-top">
+              <span class="peer-item-name">${escapeHtml(peer.name)}</span>
+              ${isConnected ? '<span class="p2p-pill">متصل P2P</span>' : '<span class="peer-id-chip">' + escapeHtml(peer.deviceId) + '</span>'}
+            </div>
+            <div class="peer-item-sub">
+              <span class="peer-item-preview">${isConnected ? 'قناة مباشرة جاهزة للنقل' : 'اضغط لبدء محادثة P2P'}</span>
+            </div>
+          </div>
+        `;
+        btn.addEventListener('click', () => initiateConnection(peer.deviceId, peer.name));
+        el.onlinePeersList.appendChild(btn);
+      }
+    }
+
+    // 2. Saved Contacts / Recent Chats
+    el.savedCountBadge.textContent = String(state.savedContacts.length);
+    el.savedChatsList.innerHTML = '';
+
+    if (state.savedContacts.length === 0) {
+      el.savedChatsList.innerHTML = '<div class="empty-list-hint">لا توجد محادثات محفوظة بعد</div>';
+    } else {
+      for (const contact of state.savedContacts) {
+        const isOnline = state.onlinePeers.has(contact.peerId);
+        const session = state.sessions.get(contact.peerId);
+        const isConnected = session && session.state === 'connected';
+        const unreadHtml = contact.unreadCount > 0 ? `<span class="unread-badge">${contact.unreadCount}</span>` : '';
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `peer-item ${state.activePeerId === contact.peerId ? 'active' : ''}`;
+        btn.innerHTML = `
+          <div class="peer-avatar-wrap">
+            <div class="device-avatar">${escapeHtml(getInitial(contact.name))}</div>
+            <span class="peer-online-ring ${isOnline ? '' : 'offline'}"></span>
+          </div>
+          <div class="peer-item-body">
+            <div class="peer-item-top">
+              <span class="peer-item-name">${escapeHtml(contact.name || contact.peerId)}</span>
+              <span class="peer-item-time">${contact.lastMessageTime ? formatTime(contact.lastMessageTime) : ''}</span>
+            </div>
+            <div class="peer-item-sub">
+              <span class="peer-item-preview">${escapeHtml(contact.lastMessage || contact.peerId)}</span>
+              ${isConnected ? '<span class="p2p-pill">P2P</span>' : unreadHtml}
+            </div>
+          </div>
+        `;
+        btn.addEventListener('click', () => openChat(contact.peerId));
+        el.savedChatsList.appendChild(btn);
+      }
+    }
+  }
+
+  async function openChat(peerId) {
+    state.activePeerId = peerId;
+    el.emptyState.classList.add('hidden');
+    el.activeChatView.classList.remove('hidden');
+    el.app.classList.add('mobile-chat-open');
+
+    await LocalDropDB.resetUnread(peerId);
+    await refreshSavedContacts();
+    await updateActiveChatHeader();
+    await renderMessages(peerId);
+  }
+
+  function closeMobileChat() {
+    el.app.classList.remove('mobile-chat-open');
+  }
+
+  async function updateActiveChatHeader() {
+    const peerId = state.activePeerId;
+    if (!peerId) return;
+
+    const name = resolvePeerDisplayName(peerId);
+    el.chatPeerName.textContent = name;
+    el.chatPeerAvatar.textContent = getInitial(name);
+    el.chatPeerIdBadge.textContent = peerId;
+
+    const session = state.sessions.get(peerId);
+    const p2pState = session ? session.state : 'disconnected';
+
+    if (p2pState === 'connected') {
+      el.p2pStatusDot.className = 'status-dot online';
+      el.p2pStatusText.textContent = 'متصل P2P مباشر';
+      el.reconnectBtn.classList.add('hidden');
+      el.offlineBanner.classList.add('hidden');
+    } else if (p2pState === 'connecting') {
+      el.p2pStatusDot.className = 'status-dot connecting';
+      el.p2pStatusText.textContent = 'جاري إنشاء اتصال P2P...';
+      el.reconnectBtn.classList.add('hidden');
+      el.offlineBanner.classList.add('hidden');
+    } else if (p2pState === 'requesting') {
+      el.p2pStatusDot.className = 'status-dot connecting';
+      el.p2pStatusText.textContent = 'بانتظار موافقة الجهاز الآخر...';
+      el.reconnectBtn.classList.add('hidden');
+      el.offlineBanner.classList.add('hidden');
+    } else {
+      el.p2pStatusDot.className = 'status-dot offline';
+      el.p2pStatusText.textContent = state.onlinePeers.has(peerId) ? 'متاح على الشبكة (غير متصل P2P)' : 'غير متصل';
+      el.reconnectBtn.classList.remove('hidden');
+      el.offlineBanner.classList.remove('hidden');
+    }
+
+    const trusted = await LocalDropDB.isTrusted(peerId);
+    el.trustToggleBtn.classList.toggle('trusted', trusted);
+    el.trustToggleLabel.textContent = trusted ? 'موثوق' : 'غير موثوق';
+  }
+
+  async function renderMessages(peerId) {
+    revokeActiveBlobUrls();
+    el.messagesList.innerHTML = '';
+
+    const messages = await LocalDropDB.getMessagesByPeer(peerId);
+    if (messages.length === 0) {
+      const notice = document.createElement('div');
+      notice.className = 'chat-empty-notice';
+      notice.textContent = 'جميع الرسائل والملفات تُنقل مباشرة P2P ولا تمر عبر الخادم. ابدأ بإرسال أول رسالة!';
+      el.messagesList.appendChild(notice);
+      return;
+    }
+
+    for (const msg of messages) {
+      el.messagesList.appendChild(buildMessageRow(msg));
+    }
+    scrollToBottom();
+  }
+
+  function appendMessageBubble(msg) {
+    const emptyNotice = el.messagesList.querySelector('.chat-empty-notice');
+    if (emptyNotice) emptyNotice.remove();
+    el.messagesList.appendChild(buildMessageRow(msg));
+  }
+
+  function buildMessageRow(msg) {
+    const row = document.createElement('div');
+    row.className = `msg-row ${msg.sender === 'me' ? 'me' : 'peer'}`;
+
+    const bubble = document.createElement('div');
+    bubble.className = 'msg-bubble';
+
+    if (msg.type === 'text') {
+      const textEl = document.createElement('div');
+      textEl.className = 'msg-text';
+      textEl.textContent = msg.text;
+      bubble.appendChild(textEl);
+    } else if (msg.type === 'image' && msg.blob) {
+      const blobUrl = createTrackedBlobUrl(msg.blob);
+      const wrap = document.createElement('div');
+      wrap.className = 'msg-image-wrap';
+
+      const img = document.createElement('img');
+      img.className = 'msg-image';
+      img.src = blobUrl;
+      img.alt = msg.fileName || 'صورة';
+      img.addEventListener('click', () => openLightbox(blobUrl, msg.fileName || 'image.png'));
+
+      const actions = document.createElement('div');
+      actions.className = 'msg-image-actions';
+
+      const info = document.createElement('span');
+      info.textContent = formatBytes(msg.fileSize || msg.blob.size);
+
+      const dl = document.createElement('a');
+      dl.className = 'btn-download-chip';
+      dl.href = blobUrl;
+      dl.download = msg.fileName || 'image.png';
+      dl.textContent = 'تحميل';
+
+      actions.appendChild(info);
+      actions.appendChild(dl);
+      wrap.appendChild(img);
+      wrap.appendChild(actions);
+      bubble.appendChild(wrap);
+    } else if (msg.type === 'audio' && msg.blob) {
+      const blobUrl = createTrackedBlobUrl(msg.blob);
+      const wrap = document.createElement('div');
+      wrap.className = 'msg-audio-wrap';
+
+      const head = document.createElement('div');
+      head.className = 'msg-audio-head';
+      head.innerHTML = `<span>رسالة صوتية</span><span dir="ltr">${formatDuration(msg.duration || 0)}</span>`;
+
+      const audio = document.createElement('audio');
+      audio.className = 'msg-audio-player';
+      audio.controls = true;
+      audio.preload = 'metadata';
+      audio.src = blobUrl;
+
+      wrap.appendChild(head);
+      wrap.appendChild(audio);
+      bubble.appendChild(wrap);
+    } else if (msg.blob) {
+      const blobUrl = createTrackedBlobUrl(msg.blob);
+      const card = document.createElement('div');
+      card.className = 'msg-file-card';
+
+      card.innerHTML = `
+        <div class="file-icon-box">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+          </svg>
+        </div>
+        <div class="file-card-info">
+          <div class="file-card-name">${escapeHtml(msg.fileName || 'ملف')}</div>
+          <div class="file-card-size">${formatBytes(msg.fileSize || msg.blob.size)}</div>
+        </div>
+      `;
+
+      const dl = document.createElement('a');
+      dl.className = 'btn-download-chip';
+      dl.href = blobUrl;
+      dl.download = msg.fileName || 'file';
+      dl.textContent = 'تنزيل';
+
+      card.appendChild(dl);
+      bubble.appendChild(card);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'msg-meta';
+    meta.textContent = formatTime(msg.timestamp);
+    bubble.appendChild(meta);
+
+    row.appendChild(bubble);
+    return row;
+  }
+
+  function createProgressBubble({ sender, name, totalSize, category, timestamp }) {
+    const emptyNotice = el.messagesList.querySelector('.chat-empty-notice');
+    if (emptyNotice) emptyNotice.remove();
+
+    const row = document.createElement('div');
+    row.className = `msg-row ${sender === 'me' ? 'me' : 'peer'}`;
+
+    const label =
+      sender === 'me'
+        ? category === 'audio'
+          ? 'جاري إرسال رسالة صوتية...'
+          : `جاري إرسال: ${name}`
+        : category === 'audio'
+          ? 'جاري استلام رسالة صوتية...'
+          : `جاري استلام: ${name}`;
+
+    row.innerHTML = `
+      <div class="msg-bubble">
+        <div class="transfer-progress-box">
+          <div class="transfer-progress-top">
+            <span class="transfer-name">${escapeHtml(label)}</span>
+            <span class="transfer-pct" dir="ltr">0%</span>
+          </div>
+          <div class="transfer-progress-bar">
+            <div class="transfer-progress-fill"></div>
+          </div>
+          <div class="transfer-progress-sub" dir="ltr">0 B / ${formatBytes(totalSize)}</div>
+        </div>
+        <div class="msg-meta">${formatTime(timestamp)}</div>
+      </div>
+    `;
+
+    const pctEl = row.querySelector('.transfer-pct');
+    const fillEl = row.querySelector('.transfer-progress-fill');
+    const subEl = row.querySelector('.transfer-progress-sub');
+
+    return {
+      row,
+      update(done, total) {
+        const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
+        pctEl.textContent = `${pct}%`;
+        fillEl.style.width = `${pct}%`;
+        subEl.textContent = `${formatBytes(done)} / ${formatBytes(total)}`;
+      },
+      fail(reason) {
+        pctEl.textContent = 'فشل';
+        fillEl.style.background = '#EF4444';
+        subEl.textContent = reason;
+      },
+    };
+  }
+
+  function openLightbox(src, filename) {
+    el.lightboxImg.src = src;
+    el.lightboxFilename.textContent = filename || 'image';
+    el.lightboxDownloadBtn.href = src;
+    el.lightboxDownloadBtn.download = filename || 'image.png';
+    el.imageLightbox.classList.remove('hidden');
+  }
+
+  function closeLightbox() {
+    el.imageLightbox.classList.add('hidden');
+    el.lightboxImg.src = '';
+  }
+
+  function updateMobileQrDisplay(url) {
+    el.mobileLanUrlText.textContent = url;
+    el.mobileQrImg.src = `/api/qr?url=${encodeURIComponent(url)}`;
+  }
+
+  async function openMobileQrModal() {
+    el.mobileAppModal.classList.remove('hidden');
+    try {
+      const res = await fetch('/api/network-info');
+      const data = await res.json();
+      const urls = Array.isArray(data.lanUrls) ? data.lanUrls : [];
+      el.lanInterfaceSelect.innerHTML = '';
+
+      if (urls.length > 0) {
+        for (const item of urls) {
+          const opt = document.createElement('option');
+          opt.value = item.url;
+          opt.textContent = `${item.url} (${item.ifaceName})`;
+          el.lanInterfaceSelect.appendChild(opt);
+        }
+        el.lanInterfaceSelect.classList.toggle('hidden', urls.length <= 1);
+        updateMobileQrDisplay(urls[0].url);
+      } else {
+        el.lanInterfaceSelect.classList.add('hidden');
+        updateMobileQrDisplay(location.origin);
+      }
+    } catch {
+      el.lanInterfaceSelect.classList.add('hidden');
+      updateMobileQrDisplay(location.origin);
+    }
+  }
+
+  function closeMobileQrModal() {
+    el.mobileAppModal.classList.add('hidden');
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  // ==================== Composer & File Pickers ====================
+
+  function autoResizeTextarea() {
+    el.messageInput.style.height = 'auto';
+    el.messageInput.style.height = `${Math.min(el.messageInput.scrollHeight, 120)}px`;
+  }
+
+  function updateComposerActionButton() {
+    const hasText = el.messageInput.value.trim().length > 0;
+    el.sendBtn.classList.toggle('hidden', !hasText);
+    el.recordBtn.classList.toggle('hidden', hasText);
+  }
+
+  async function handleFilesSelected(files) {
+    if (!files || files.length === 0) return;
+    for (const file of files) {
+      const isImage = file.type && file.type.startsWith('image/');
+      await sendBinaryFile(file, {
+        name: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        category: isImage ? 'image' : 'file',
+      });
+    }
+  }
+
+  // ==================== Event Bindings & PWA ====================
+
+  function bindEvents() {
+    el.saveNameBtn.addEventListener('click', saveDeviceName);
+    el.myNameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveDeviceName();
+        el.myNameInput.blur();
+      }
+    });
+
+    el.copyIdBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(state.myId);
+        showToast(`تم نسخ المعرف: ${state.myId}`, 'success');
+      } catch {
+        showToast(`معرفك هو: ${state.myId}`, 'info');
+      }
+    });
+
+    el.manualConnectForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const rawId = el.manualPeerIdInput.value.trim().toUpperCase();
+      if (!rawId) return;
+      if (rawId === state.myId) {
+        showToast('لا يمكنك الاتصال بنفس جهازك', 'warning');
+        return;
+      }
+      if (!state.wsConnected) {
+        showToast('غير متصل بخادم الإشارة', 'warning');
+        return;
+      }
+      sendSignal({ type: 'lookup-peer', targetId: rawId });
+      el.manualPeerIdInput.value = '';
+    });
+
+    el.backToSidebarBtn.addEventListener('click', closeMobileChat);
+
+    el.reconnectBtn.addEventListener('click', () => {
+      if (state.activePeerId) {
+        initiateConnection(state.activePeerId, resolvePeerDisplayName(state.activePeerId));
+      }
+    });
+
+    el.trustToggleBtn.addEventListener('click', async () => {
+      const peerId = state.activePeerId;
+      if (!peerId) return;
+      const trusted = await LocalDropDB.isTrusted(peerId);
+      if (trusted) {
+        await LocalDropDB.untrustDevice(peerId);
+        showToast('تمت إزالة الجهاز من الأجهزة الموثوقة', 'info');
+      } else {
+        await LocalDropDB.trustDevice(peerId, resolvePeerDisplayName(peerId));
+        showToast('تمت إضافة الجهاز إلى الأجهزة الموثوقة دائماً', 'success');
+      }
+      await updateActiveChatHeader();
+    });
+
+    el.deleteChatBtn.addEventListener('click', async () => {
+      const peerId = state.activePeerId;
+      if (!peerId) return;
+      const name = resolvePeerDisplayName(peerId);
+      if (!confirm(`هل تريد حذف سجل المحادثة مع "${name}"؟`)) return;
+
+      await LocalDropDB.deleteChat(peerId);
+      revokeActiveBlobUrls();
+      state.activePeerId = null;
+      el.activeChatView.classList.add('hidden');
+      el.emptyState.classList.remove('hidden');
+      closeMobileChat();
+      await refreshSavedContacts();
+      showToast('تم حذف سجل المحادثة', 'info');
+    });
+
+    el.messageInput.addEventListener('input', () => {
+      autoResizeTextarea();
+      updateComposerActionButton();
+    });
+
+    el.messageInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendTextMessage();
+      }
+    });
+
+    el.sendBtn.addEventListener('click', sendTextMessage);
+
+    el.attachImageBtn.addEventListener('click', () => el.imageInput.click());
+    el.attachFileBtn.addEventListener('click', () => el.fileInput.click());
+
+    el.imageInput.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      await handleFilesSelected(files);
+    });
+
+    el.fileInput.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      await handleFilesSelected(files);
+    });
+
+    // Drag and Drop onto chat
+    let dragCounter = 0;
+    el.messagesContainer.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragCounter++;
+      el.dropZoneOverlay.classList.remove('hidden');
+    });
+    el.messagesContainer.addEventListener('dragover', (e) => {
+      e.preventDefault();
+    });
+    el.messagesContainer.addEventListener('dragleave', () => {
+      dragCounter = Math.max(0, dragCounter - 1);
+      if (dragCounter === 0) {
+        el.dropZoneOverlay.classList.add('hidden');
+      }
+    });
+    el.messagesContainer.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      el.dropZoneOverlay.classList.add('hidden');
+      const files = Array.from(e.dataTransfer?.files || []);
+      await handleFilesSelected(files);
+    });
+
+    // Voice Recording
+    el.recordBtn.addEventListener('click', startVoiceRecording);
+    el.cancelRecordBtn.addEventListener('click', () => finishVoiceRecording(true));
+    el.sendRecordBtn.addEventListener('click', () => finishVoiceRecording(false));
+
+    // Incoming Request Modal
+    el.acceptConnectBtn.addEventListener('click', () => handleModalDecision(true));
+    el.rejectConnectBtn.addEventListener('click', () => handleModalDecision(false));
+
+    // Lightbox
+    el.lightboxCloseBtn.addEventListener('click', closeLightbox);
+    el.imageLightbox.addEventListener('click', (e) => {
+      if (e.target === el.imageLightbox || e.target.classList.contains('lightbox-content')) {
+        closeLightbox();
+      }
+    });
+
+    // Mobile QR Pairing Modal
+    el.openMobileQrBtn.addEventListener('click', openMobileQrModal);
+    el.closeMobileQrBtn.addEventListener('click', closeMobileQrModal);
+    el.mobileAppModal.addEventListener('click', (e) => {
+      if (e.target === el.mobileAppModal) closeMobileQrModal();
+    });
+    el.lanInterfaceSelect.addEventListener('change', () => {
+      if (el.lanInterfaceSelect.value) {
+        updateMobileQrDisplay(el.lanInterfaceSelect.value);
+      }
+    });
+    el.copyLanUrlBtn.addEventListener('click', async () => {
+      const url = el.mobileLanUrlText.textContent.trim();
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast('تم نسخ رابط الجوال', 'success');
+      } catch {
+        showToast(url, 'info');
+      }
+    });
+
+    // PWA Install Prompt
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      el.installPwaBtn.classList.remove('hidden');
+    });
+
+    el.installPwaBtn.addEventListener('click', async () => {
+      if (!state.deferredInstallPrompt) return;
+      state.deferredInstallPrompt.prompt();
+      await state.deferredInstallPrompt.userChoice;
+      state.deferredInstallPrompt = null;
+      el.installPwaBtn.classList.add('hidden');
+    });
+  }
+
+  function registerServiceWorker() {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch((err) => {
+        console.warn('SW registration failed:', err);
+      });
+    }
+  }
+
+  // ==================== Bootstrap ====================
+
+  async function init() {
+    loadIdentity();
+    await LocalDropDB.init();
+    await refreshSavedContacts();
+    bindEvents();
+    registerServiceWorker();
+    connectSignaling();
+  }
+
+  init();
+})();

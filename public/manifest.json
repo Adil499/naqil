@@ -1,0 +1,32 @@
+{
+  "name": "LocalDrop Chat",
+  "short_name": "LocalDrop",
+  "description": "تطبيق مراسلة محلي P2P عبر شبكة الواي فاي والإنترنت بدون خادم وسيط للبيانات",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#0A0A0A",
+  "theme_color": "#D50024",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

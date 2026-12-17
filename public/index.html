@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#D50024" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LocalDrop" />
+  <title>LocalDrop Chat — مراسلة محلية P2P</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Sidebar (Contacts & Local Router Discovery) -->
+    <aside id="sidebar" class="sidebar" aria-label="قائمة الأجهزة والمحادثات">
+      <header class="sidebar-header">
+        <div class="brand-row">
+          <div class="brand-identity">
+            <div class="brand-logo" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                <path d="M12 7v6"></path>
+                <path d="m9.5 10.5 2.5-2.5 2.5 2.5"></path>
+              </svg>
+            </div>
+            <div>
+              <h1 class="brand-title">LocalDrop Chat</h1>
+              <div class="room-status-line">
+                <span id="wsDot" class="status-dot offline"></span>
+                <span id="roomStatusText" class="room-status-text">جاري الاتصال بالخادم...</span>
+              </div>
+            </div>
+          </div>
+          <div class="brand-actions">
+            <button id="openMobileQrBtn" class="btn-icon-text qr-trigger" title="فتح وتثبيت تطبيق الجوال عبر QR" aria-label="ربط الجوال">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                <path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2"></path>
+              </svg>
+              <span>الجوال</span>
+            </button>
+            <button id="installPwaBtn" class="btn-icon hidden" title="تثبيت التطبيق على الجهاز" aria-label="تثبيت التطبيق">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- My Device Identity Card -->
+        <div class="my-device-card">
+          <div class="my-device-top">
+            <div class="device-avatar my-avatar" id="myAvatar">أ</div>
+            <div class="my-device-fields">
+              <div class="name-edit-row">
+                <input
+                  id="myNameInput"
+                  type="text"
+                  maxlength="40"
+                  class="my-name-input"
+                  aria-label="اسم الجهاز"
+                  placeholder="اسم جهازك..."
+                />
+                <button id="saveNameBtn" class="btn-mini" title="حفظ الاسم" aria-label="حفظ الاسم">حفظ</button>
+              </div>
+              <div class="my-id-row">
+                <span class="id-label">معرفك:</span>
+                <code id="myDeviceId" class="device-id-badge">DEV-00000</code>
+                <button id="copyIdBtn" class="btn-copy" title="نسخ المعرف" aria-label="نسخ المعرف">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Manual ID Connect -->
+        <form id="manualConnectForm" class="manual-connect-form">
+          <input
+            id="manualPeerIdInput"
+            type="text"
+            class="manual-id-input"
+            placeholder="اتصال يدوي بالمعرف (مثال: DEV-4928A)"
+            autocomplete="off"
+            spellcheck="false"
+            dir="ltr"
+          />
+          <button type="submit" class="btn-primary btn-connect-id">اتصال</button>
+        </form>
+      </header>
+
+      <div class="sidebar-scroll">
+        <!-- Online Peers on Same Router / Room -->
+        <section class="sidebar-section">
+          <div class="section-header">
+            <h2>الأجهزة المتاحة على الشبكة</h2>
+            <span id="onlineCountBadge" class="count-badge">0</span>
+          </div>
+          <div id="onlinePeersList" class="peer-list">
+            <div class="empty-list-hint">لا توجد أجهزة أخرى متصلة حالياً</div>
+          </div>
+        </section>
+
+        <!-- Saved Chats / Recent Contacts -->
+        <section class="sidebar-section">
+          <div class="section-header">
+            <h2>المحادثات المحفوظة</h2>
+            <span id="savedCountBadge" class="count-badge muted">0</span>
+          </div>
+          <div id="savedChatsList" class="peer-list">
+            <div class="empty-list-hint">لا توجد محادثات محفوظة بعد</div>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Main Chat View -->
+    <main id="chatArea" class="chat-area">
+      <!-- Empty State -->
+      <div id="emptyState" class="empty-state">
+        <div class="empty-state-card">
+          <div class="empty-icon-wrap">
+            <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+              <circle cx="9" cy="10" r="1" fill="currentColor"></circle>
+              <circle cx="12" cy="10" r="1" fill="currentColor"></circle>
+              <circle cx="15" cy="10" r="1" fill="currentColor"></circle>
+            </svg>
+          </div>
+          <h2>مرحباً بك في LocalDrop Chat</h2>
+          <p>اختر جهازاً من الشبكة المحلية أو أدخل معرف أي جهاز عبر الإنترنت لبدء مراسلة ونقل ملفات P2P مباشر وآمن.</p>
+          <div class="feature-pills">
+            <span>نقل مباشر P2P بدون خادم وسيط</span>
+            <span>دعم الصور والملفات الكبيرة</span>
+            <span>رسائل صوتية وسجل محفوظ</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Chat Screen -->
+      <div id="activeChatView" class="active-chat hidden">
+        <header class="chat-header">
+          <div class="chat-header-peer">
+            <button id="backToSidebarBtn" class="btn-icon mobile-only" title="رجوع للقائمة" aria-label="رجوع">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+            <div id="chatPeerAvatar" class="device-avatar">ج</div>
+            <div class="chat-peer-meta">
+              <div class="chat-peer-title-row">
+                <h2 id="chatPeerName">اسم الجهاز</h2>
+                <code id="chatPeerIdBadge" class="peer-id-inline">DEV-00000</code>
+              </div>
+              <div class="p2p-status-row">
+                <span id="p2pStatusDot" class="status-dot offline"></span>
+                <span id="p2pStatusText" class="p2p-status-text">غير متصل</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="chat-header-actions">
+            <button id="reconnectBtn" class="btn-outline hidden" title="إعادة الاتصال P2P">
+              اتصال P2P
+            </button>
+            <button id="trustToggleBtn" class="btn-icon-text" title="إدارة الثقة بهذا الجهاز">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+              <span id="trustToggleLabel">غير موثوق</span>
+            </button>
+            <button id="deleteChatBtn" class="btn-icon danger-hover" title="حذف سجل المحادثة" aria-label="حذف المحادثة">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                <path d="M10 11v6"></path>
+                <path d="M14 11v6"></path>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Messages List -->
+        <div id="messagesContainer" class="messages-container">
+          <div id="dropZoneOverlay" class="drop-zone-overlay hidden">
+            <div class="drop-zone-box">
+              <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <p>أفلت الملفات أو الصور هنا للإرسال المباشر</p>
+            </div>
+          </div>
+          <div id="messagesList" class="messages-list"></div>
+        </div>
+
+        <!-- Composer Bar -->
+        <footer class="composer-wrapper">
+          <div id="offlineBanner" class="offline-banner hidden">
+            <span>الاتصال المباشر P2P غير نشط حالياً. يمكنك تصفح الرسائل السابقة أو الضغط على «اتصال P2P».</span>
+          </div>
+
+          <!-- Normal Composer -->
+          <div id="normalComposer" class="composer-bar">
+            <input id="fileInput" type="file" multiple class="hidden" />
+            <input id="imageInput" type="file" accept="image/*" multiple class="hidden" />
+
+            <button id="attachImageBtn" type="button" class="btn-icon" title="إرسال صورة" aria-label="إرسال صورة">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                <polyline points="21 15 16 10 5 21"></polyline>
+              </svg>
+            </button>
+
+            <button id="attachFileBtn" type="button" class="btn-icon" title="إرسال ملف" aria-label="إرسال ملف">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+              </svg>
+            </button>
+
+            <textarea
+              id="messageInput"
+              class="message-input"
+              rows="1"
+              placeholder="اكتب رسالة..."
+              aria-label="نص الرسالة"
+            ></textarea>
+
+            <button id="recordBtn" type="button" class="btn-action mic" title="تسجيل رسالة صوتية" aria-label="تسجيل صوتي">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                <line x1="12" y1="19" x2="12" y2="22"></line>
+              </svg>
+            </button>
+
+            <button id="sendBtn" type="button" class="btn-action send hidden" title="إرسال الرسالة" aria-label="إرسال">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+                <line x1="22" y1="2" x2="11" y2="13"></line>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Voice Recording Bar -->
+          <div id="recordingBar" class="recording-bar hidden">
+            <button id="cancelRecordBtn" type="button" class="btn-icon danger-hover" title="إلغاء التسجيل" aria-label="إلغاء التسجيل">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+              </svg>
+            </button>
+
+            <div class="recording-indicator">
+              <span class="rec-pulse"></span>
+              <span class="rec-label">جاري تسجيل رسالة صوتية...</span>
+              <span id="recordTimer" class="rec-timer" dir="ltr">00:00</span>
+            </div>
+
+            <button id="sendRecordBtn" type="button" class="btn-action send" title="إرسال الرسالة الصوتية" aria-label="إرسال الصوت">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+                <line x1="22" y1="2" x2="11" y2="13"></line>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+              </svg>
+            </button>
+          </div>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <!-- Incoming Connection Request Modal -->
+  <div id="connectRequestModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="connectModalTitle">
+    <div class="modal-card">
+      <div class="modal-icon">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        </svg>
+      </div>
+      <h3 id="connectModalTitle" class="modal-title">طلب اتصال مباشر جديد</h3>
+      <p class="modal-desc">
+        يرغب الجهاز <strong id="reqPeerName">جهاز</strong>
+        (<code id="reqPeerId" class="device-id-badge">DEV-00000</code>)
+        في فتح قناة اتصال P2P معك.
+      </p>
+
+      <label class="trust-checkbox-row">
+        <input id="alwaysTrustCheckbox" type="checkbox" />
+        <span>الوثوق بهذا الجهاز دائماً (قبول تلقائي مستقبلاً)</span>
+      </label>
+
+      <div class="modal-actions">
+        <button id="acceptConnectBtn" type="button" class="btn-primary">قبول الاتصال</button>
+        <button id="rejectConnectBtn" type="button" class="btn-secondary">رفض</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox Modal -->
+  <div id="imageLightbox" class="lightbox-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-toolbar">
+      <span id="lightboxFilename" class="lightbox-filename"></span>
+      <div class="lightbox-buttons">
+        <a id="lightboxDownloadBtn" class="btn-outline" download>تحميل</a>
+        <button id="lightboxCloseBtn" class="btn-icon" aria-label="إغلاق">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="lightbox-content">
+      <img id="lightboxImg" src="" alt="معاينة الصورة" />
+    </div>
+  </div>
+
+  <!-- Mobile App QR & Install Modal -->
+  <div id="mobileAppModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mobileModalTitle">
+    <div class="modal-card mobile-qr-card">
+      <div class="mobile-qr-header">
+        <h3 id="mobileModalTitle" class="modal-title">فتح وتثبيت تطبيق الجوال</h3>
+        <button id="closeMobileQrBtn" type="button" class="btn-icon" aria-label="إغلاق">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <p class="modal-desc">امسح رمز QR بكاميرا الجوال (على نفس شبكة الواي فاي) ليفتح التطبيق فوراً:</p>
+
+      <div id="qrImageWrap" class="qr-box">
+        <img id="mobileQrImg" src="" alt="QR Code لفتح التطبيق على الجوال" />
+      </div>
+
+      <select id="lanInterfaceSelect" class="lan-select hidden" aria-label="اختيار عنوان الشبكة"></select>
+
+      <div class="lan-url-row">
+        <code id="mobileLanUrlText" class="device-id-badge lan-url-code">http://192.168.1.x:3000</code>
+        <button id="copyLanUrlBtn" type="button" class="btn-mini">نسخ الرابط</button>
+      </div>
+
+      <div class="install-guide-box">
+        <div class="install-guide-item">
+          <strong>تثبيته كتطبيق على أندرويد:</strong>
+          <span>افتح الرابط في Chrome ثم اضغط القائمة (⋮) ← «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».</span>
+        </div>
+        <div class="install-guide-item">
+          <strong>تثبيته كتطبيق على آيفون (iOS):</strong>
+          <span>افتح الرابط في Safari ثم اضغط زر المشاركة (↑) ← «إضافة إلى الشاشة الرئيسية».</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="/db.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
