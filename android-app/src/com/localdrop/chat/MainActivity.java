@@ -16,19 +16,25 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -40,19 +46,21 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class MainActivity extends Activity {
-    private static final int LOCAL_ASSET_PORT = 18923;
+    private static final String APP_HOST = "localhost";
+    private static final int APP_PORT = 18923;
+    private static final String APP_ORIGIN = "http://" + APP_HOST + ":" + APP_PORT;
     private static final int SERVER_DISCOVERY_PORT = 3000;
     private static final int REQ_FILE_CHOOSER = 1001;
     private static final int REQ_AUDIO_PERMISSION = 1002;
-
-    private static LocalAssetServer sharedServer;
 
     private WebView webView;
     private ValueCallback<Uri[]> fileChooserCallback;
@@ -63,12 +71,18 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        ensureAssetServerRunning();
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#0A0A0A"));
+        root.setFitsSystemWindows(true);
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#0A0A0A"));
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        setContentView(webView);
+        root.addView(webView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        setContentView(root);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -86,9 +100,18 @@ public class MainActivity extends Activity {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (uri != null && APP_HOST.equals(uri.getHost()) && uri.getPort() == APP_PORT) {
+                    return serveLocalAsset(uri.getPath());
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if (uri != null && "localhost".equals(uri.getHost())) {
+                if (uri != null && APP_HOST.equals(uri.getHost()) && uri.getPort() == APP_PORT) {
                     return false;
                 }
                 if (uri != null && ("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))) {
@@ -156,17 +179,53 @@ public class MainActivity extends Activity {
             }
         });
 
-        webView.loadUrl("http://localhost:" + LOCAL_ASSET_PORT + "/");
+        webView.loadUrl(APP_ORIGIN + "/index.html");
     }
 
-    private synchronized void ensureAssetServerRunning() {
-        if (sharedServer != null) return;
-        try {
-            LocalAssetServer server = new LocalAssetServer(getAssets(), LOCAL_ASSET_PORT);
-            server.start();
-            sharedServer = server;
-        } catch (Exception ignored) {
+    private WebResourceResponse serveLocalAsset(String rawPath) {
+        String cleanPath = (rawPath == null || rawPath.isEmpty() || "/".equals(rawPath))
+                ? "index.html"
+                : rawPath;
+        while (cleanPath.startsWith("/")) {
+            cleanPath = cleanPath.substring(1);
         }
+        if (cleanPath.contains("..")) {
+            return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
+                    Collections.emptyMap(), new ByteArrayInputStream("Forbidden".getBytes(StandardCharsets.UTF_8)));
+        }
+
+        try {
+            InputStream stream = getAssets().open("www/" + cleanPath);
+            String mime = guessMime(cleanPath);
+            String encoding = isTextMime(mime) ? "UTF-8" : null;
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "no-cache");
+            headers.put("Access-Control-Allow-Origin", "*");
+            return new WebResourceResponse(mime, encoding, 200, "OK", headers, stream);
+        } catch (IOException e) {
+            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+                    Collections.emptyMap(), new ByteArrayInputStream(("Not Found: " + cleanPath).getBytes(StandardCharsets.UTF_8)));
+        }
+    }
+
+    private String guessMime(String path) {
+        String lower = path.toLowerCase();
+        if (lower.endsWith(".html")) return "text/html";
+        if (lower.endsWith(".css")) return "text/css";
+        if (lower.endsWith(".js")) return "application/javascript";
+        if (lower.endsWith(".json")) return "application/json";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".ico")) return "image/x-icon";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        return "application/octet-stream";
+    }
+
+    private boolean isTextMime(String mime) {
+        return mime.startsWith("text/")
+                || mime.equals("application/javascript")
+                || mime.equals("application/json")
+                || mime.equals("image/svg+xml");
     }
 
     @Override

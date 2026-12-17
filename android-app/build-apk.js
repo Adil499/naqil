@@ -135,13 +135,12 @@ function main() {
   const resZip = path.join(workDir, 'res.zip');
   run(aapt2, ['compile', '--dir', stageRes, '-o', resZip]);
 
-  // 2. Link APK skeleton + assets + generate R.java
+  // 2. Link APK skeleton + generate R.java (NOTE: pack assets via jar so ZIP paths use strict POSIX forward slashes '/')
   const unsignedApk = path.join(workDir, 'unsigned.apk');
   run(aapt2, [
     'link',
     '-I', androidJar,
     '--manifest', stageManifest,
-    '-A', stageAssets,
     '--java', genDir,
     '-o', unsignedApk,
     resZip,
@@ -166,8 +165,18 @@ function main() {
     ...classFiles,
   ]);
 
-  // 5. Pack classes.dex into APK
+  // 5. Pack classes.dex and assets/ into APK with strict POSIX forward slashes
   run(jarExe, ['uf', unsignedApk, '-C', dexDir, 'classes.dex']);
+  run(jarExe, ['uf', unsignedApk, '-C', workDir, 'assets']);
+
+  // Guard: verify no Windows backslashes leaked into ZIP entry paths
+  const zipListing = execFileSync(jarExe, ['tf', unsignedApk], { encoding: 'utf8' });
+  if (zipListing.includes('\\')) {
+    throw new Error('APK contains backslash ZIP paths:\n' + zipListing);
+  }
+  if (!zipListing.includes('assets/www/index.html')) {
+    throw new Error('APK missing assets/www/index.html:\n' + zipListing);
+  }
 
   // 6. Align APK
   const alignedApk = path.join(workDir, 'aligned.apk');
