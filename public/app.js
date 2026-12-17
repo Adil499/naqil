@@ -390,6 +390,7 @@
         }
         renderSidebar();
         updateActiveChatHeader();
+        autoConnectEligiblePeers();
         break;
       }
 
@@ -403,16 +404,20 @@
       case 'peer-offline': {
         const targetId = msg.targetId;
         const session = state.sessions.get(targetId);
+        const wasSilent = Boolean(session && session.silent);
         if (session && session.state === 'requesting') {
           session.state = 'disconnected';
+          session.silent = false;
           updateActiveChatHeader();
         }
-        showToast(`الجهاز (${targetId}) غير متصل حالياً بخادم الإشارة`, 'warning');
+        if (!wasSilent) {
+          showToast(`الجهاز (${targetId}) غير متصل حالياً بخادم الإشارة`, 'warning');
+        }
         break;
       }
 
       case 'connect-request': {
-        await onIncomingConnectRequest(msg.fromId, msg.fromName || msg.fromId);
+        await onIncomingConnectRequest(msg.fromId, msg.fromName || msg.fromId, Boolean(msg.silent));
         break;
       }
 
@@ -455,6 +460,9 @@
         pc: null,
         dc: null,
         state: 'disconnected', // disconnected | requesting | connecting | connected
+        silent: false,
+        lastAutoAttemptAt: 0,
+        rejectedAt: 0,
         pendingCandidates: [],
         remoteDescSet: false,
         incomingTransfers: new Map(),
@@ -507,6 +515,68 @@
     return peerId;
   }
 
+  function requestP2PConnection(peerId, peerName, { silent = false } = {}) {
+    if (!peerId || peerId === state.myId || !state.wsConnected) return false;
+    const name = peerName || resolvePeerDisplayName(peerId);
+    const existing = state.sessions.get(peerId);
+    if (existing && (existing.state === 'connected' || existing.state === 'connecting' || existing.state === 'requesting')) {
+      return true;
+    }
+
+    closePeerSession(peerId);
+    const freshSession = getOrCreateSession(peerId, name);
+    freshSession.state = 'requesting';
+    freshSession.silent = silent;
+    freshSession.lastAutoAttemptAt = Date.now();
+    updateActiveChatHeader();
+
+    sendSignal({
+      type: 'connect-request',
+      targetId: peerId,
+      silent,
+    });
+    return true;
+  }
+
+  async function autoConnectEligiblePeers() {
+    if (!state.wsConnected) return;
+    const now = Date.now();
+
+    // 1. If user is currently inside a chat with an online peer, auto-connect immediately
+    if (state.activePeerId && state.onlinePeers.has(state.activePeerId)) {
+      const activePeer = state.onlinePeers.get(state.activePeerId);
+      const activeSession = state.sessions.get(state.activePeerId);
+      const recentlyRejected = activeSession && now - (activeSession.rejectedAt || 0) < 15000;
+      if (!recentlyRejected && (!activeSession || activeSession.state === 'disconnected')) {
+        requestP2PConnection(state.activePeerId, activePeer.name, { silent: false });
+      }
+    }
+
+    // 2. Silently pre-connect trusted online peers in the background so chats are instantly ready
+    for (const peer of state.onlinePeers.values()) {
+      const trusted = await LocalDropDB.isTrusted(peer.deviceId);
+      if (!trusted) continue;
+
+      const session = state.sessions.get(peer.deviceId);
+      if (session && session.state !== 'disconnected') continue;
+      if (session && now - (session.lastAutoAttemptAt || 0) < 8000) continue;
+
+      if (state.myId < peer.deviceId) {
+        requestP2PConnection(peer.deviceId, peer.name, { silent: true });
+      } else {
+        const targetId = peer.deviceId;
+        const targetName = peer.name;
+        setTimeout(() => {
+          if (!state.wsConnected || !state.onlinePeers.has(targetId)) return;
+          const s = state.sessions.get(targetId);
+          if (!s || s.state === 'disconnected') {
+            requestP2PConnection(targetId, targetName, { silent: true });
+          }
+        }, 1200);
+      }
+    }
+  }
+
   async function initiateConnection(peerId, peerName) {
     if (!peerId || peerId === state.myId) {
       showToast('لا يمكنك الاتصال بنفس جهازك', 'warning');
@@ -514,7 +584,7 @@
     }
 
     const name = peerName || resolvePeerDisplayName(peerId);
-    const session = getOrCreateSession(peerId, name);
+    getOrCreateSession(peerId, name);
 
     await LocalDropDB.upsertContact({
       peerId,
@@ -522,9 +592,10 @@
       updatedAt: Date.now(),
     });
     await refreshSavedContacts();
-    await openChat(peerId);
+    await openChat(peerId, { autoConnect: false });
 
-    if (session.state === 'connected' && session.dc && session.dc.readyState === 'open') {
+    const session = state.sessions.get(peerId);
+    if (session && session.state === 'connected' && session.dc && session.dc.readyState === 'open') {
       return;
     }
 
@@ -533,19 +604,11 @@
       return;
     }
 
-    closePeerSession(peerId);
-    const freshSession = getOrCreateSession(peerId, name);
-    freshSession.state = 'requesting';
-    updateActiveChatHeader();
-
-    sendSignal({
-      type: 'connect-request',
-      targetId: peerId,
-    });
+    requestP2PConnection(peerId, name, { silent: false });
   }
 
-  async function onIncomingConnectRequest(fromId, fromName) {
-    const session = getOrCreateSession(fromId, fromName);
+  async function onIncomingConnectRequest(fromId, fromName, silent = false) {
+    getOrCreateSession(fromId, fromName);
     await LocalDropDB.upsertContact({
       peerId: fromId,
       name: fromName,
@@ -563,8 +626,15 @@
         targetId: fromId,
         accepted: true,
       });
-      showToast(`تم قبول اتصال موثوق تلقائياً من ${fromName}`, 'success');
+      if (!silent) {
+        showToast(`تم الاتصال التلقائي مع الجهاز الموثوق ${fromName}`, 'success');
+      }
       updateActiveChatHeader();
+      return;
+    }
+
+    // Background silent pre-connect should never interrupt with an unsolicited popup
+    if (silent) {
       return;
     }
 
@@ -610,7 +680,7 @@
         targetId: req.fromId,
         accepted: true,
       });
-      await openChat(req.fromId);
+      await openChat(req.fromId, { autoConnect: false });
     } else {
       sendSignal({
         type: 'connect-response',
@@ -700,6 +770,8 @@
     const session = getOrCreateSession(fromId, fromName);
     if (!accepted) {
       closePeerSession(fromId);
+      const s = getOrCreateSession(fromId, fromName);
+      s.rejectedAt = Date.now();
       showToast(`تم رفض طلب الاتصال من ${fromName || fromId}`, 'warning');
       return;
     }
@@ -1479,7 +1551,7 @@
     }
   }
 
-  async function openChat(peerId) {
+  async function openChat(peerId, { autoConnect = true } = {}) {
     state.activePeerId = peerId;
     el.emptyState.classList.add('hidden');
     el.activeChatView.classList.remove('hidden');
@@ -1489,6 +1561,14 @@
     await refreshSavedContacts();
     await updateActiveChatHeader();
     await renderMessages(peerId);
+
+    // Auto-initiate P2P as soon as the user enters the chat (silent auto-accept if trusted, or shows trust modal if new)
+    if (autoConnect && state.wsConnected && state.onlinePeers.has(peerId)) {
+      const session = state.sessions.get(peerId);
+      if (!session || session.state === 'disconnected') {
+        requestP2PConnection(peerId, resolvePeerDisplayName(peerId), { silent: false });
+      }
+    }
   }
 
   function closeMobileChat() {
