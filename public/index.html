@@ -36,6 +36,15 @@
             </div>
           </div>
           <div class="brand-actions">
+            <button id="openServerConfigBtn" class="btn-icon-text qr-trigger hidden" title="إعداد عنوان خادم الكمبيوتر / الشبكة" aria-label="خادم الشبكة">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="2" y="3" width="20" height="7" rx="2"></rect>
+                <rect x="2" y="14" width="20" height="7" rx="2"></rect>
+                <line x1="6" y1="6.5" x2="6.01" y2="6.5"></line>
+                <line x1="6" y1="17.5" x2="6.01" y2="17.5"></line>
+              </svg>
+              <span>الخادم</span>
+            </button>
             <button id="openMobileQrBtn" class="btn-icon-text qr-trigger" title="فتح وتثبيت تطبيق الجوال عبر QR" aria-label="ربط الجوال">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="3" y="3" width="7" height="7" rx="1"></rect>
@@ -353,6 +362,10 @@
         <button id="copyLanUrlBtn" type="button" class="btn-mini">نسخ الرابط</button>
       </div>
 
+      <a href="/download/LocalDrop-Chat.apk" download="LocalDrop-Chat.apk" class="btn-primary apk-download-btn">
+        تحميل تطبيق الأندرويد المباشر (LocalDrop-Chat.apk)
+      </a>
+
       <div class="install-guide-box">
         <div class="install-guide-item">
           <strong>تثبيته كتطبيق على أندرويد:</strong>
@@ -362,6 +375,35 @@
           <strong>تثبيته كتطبيق على آيفون (iOS):</strong>
           <span>افتح الرابط في Safari ثم اضغط زر المشاركة (↑) ← «إضافة إلى الشاشة الرئيسية».</span>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Android APK Server Config Modal -->
+  <div id="serverConfigModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="serverModalTitle">
+    <div class="modal-card mobile-qr-card">
+      <div class="mobile-qr-header">
+        <h3 id="serverModalTitle" class="modal-title">إعداد خادم الشبكة المحلية</h3>
+        <button id="closeServerConfigBtn" type="button" class="btn-icon" aria-label="إغلاق">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <p class="modal-desc">أدخل رابط LocalDrop الظاهر على الكمبيوتر أو اضغط «بحث تلقائي» لاكتشاف الكمبيوتر على الواي فاي:</p>
+      <input
+        id="serverUrlInput"
+        type="url"
+        class="manual-id-input server-url-input"
+        placeholder="http://192.168.1.6:3000"
+        dir="ltr"
+        autocomplete="off"
+      />
+      <div id="scanStatusHint" class="scan-status-hint hidden">جاري البحث عن الكمبيوتر في شبكة الواي فاي...</div>
+      <div class="modal-actions">
+        <button id="saveServerUrlBtn" type="button" class="btn-primary">حفظ واتصال</button>
+        <button id="autoScanServerBtn" type="button" class="btn-secondary">بحث تلقائي</button>
       </div>
     </div>
   </div>

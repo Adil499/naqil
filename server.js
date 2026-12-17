@@ -15,6 +15,15 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'LocalDrop Chat', timestamp: Date.now() });
 });
 
+app.get('/download/LocalDrop-Chat.apk', (_req, res) => {
+  const apkPath = path.join(__dirname, 'dist', 'LocalDrop-Chat.apk');
+  res.download(apkPath, 'LocalDrop-Chat.apk', (err) => {
+    if (err && !res.headersSent) {
+      res.status(404).send('APK not found. Run npm run build:apk first.');
+    }
+  });
+});
+
 app.get('/api/network-info', (_req, res) => {
   const lanAddresses = getLocalLanAddresses().map((item) => ({
     ifaceName: item.ifaceName,

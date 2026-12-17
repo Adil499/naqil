@@ -1250,6 +1250,13 @@ button {
   user-select: all;
 }
 
+.apk-download-btn {
+  width: 100%;
+  text-align: center;
+  text-decoration: none;
+  display: block;
+}
+
 .install-guide-box {
   width: 100%;
   background: var(--bg);
@@ -1269,6 +1276,21 @@ button {
   color: var(--text);
   display: block;
   margin-bottom: 2px;
+}
+
+.server-url-input {
+  width: 100%;
+  text-align: left;
+}
+
+.scan-status-hint {
+  font-size: 0.8rem;
+  color: var(--amber);
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 8px;
+  padding: 7px 10px;
+  width: 100%;
 }
 
 /* Lightbox */

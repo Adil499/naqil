@@ -9,11 +9,15 @@
   const STORAGE_KEYS = {
     DEVICE_ID: 'localdrop_device_id',
     DEVICE_NAME: 'localdrop_device_name',
+    SERVER_URL: 'localdrop_server_url',
   };
+
+  const isAndroidApk = Boolean(window.AndroidBridge);
 
   const state = {
     myId: '',
     myName: '',
+    serverUrl: '',
     ws: null,
     wsConnected: false,
     room: 'local-lan',
@@ -39,6 +43,7 @@
     app: document.getElementById('app'),
     wsDot: document.getElementById('wsDot'),
     roomStatusText: document.getElementById('roomStatusText'),
+    openServerConfigBtn: document.getElementById('openServerConfigBtn'),
     openMobileQrBtn: document.getElementById('openMobileQrBtn'),
     installPwaBtn: document.getElementById('installPwaBtn'),
     myAvatar: document.getElementById('myAvatar'),
@@ -97,6 +102,12 @@
     lanInterfaceSelect: document.getElementById('lanInterfaceSelect'),
     mobileLanUrlText: document.getElementById('mobileLanUrlText'),
     copyLanUrlBtn: document.getElementById('copyLanUrlBtn'),
+    serverConfigModal: document.getElementById('serverConfigModal'),
+    closeServerConfigBtn: document.getElementById('closeServerConfigBtn'),
+    serverUrlInput: document.getElementById('serverUrlInput'),
+    scanStatusHint: document.getElementById('scanStatusHint'),
+    saveServerUrlBtn: document.getElementById('saveServerUrlBtn'),
+    autoScanServerBtn: document.getElementById('autoScanServerBtn'),
     toastContainer: document.getElementById('toastContainer'),
   };
 
@@ -231,13 +242,45 @@
 
   let reconnectTimer = null;
 
-  function connectSignaling() {
+  function normalizeServerUrl(raw) {
+    let val = String(raw || '').trim().replace(/\/+$/, '');
+    if (!val) return '';
+    if (!/^https?:\/\//i.test(val)) {
+      val = `http://${val}`;
+    }
+    return val;
+  }
+
+  function resolveWsUrl() {
+    if (isAndroidApk) {
+      const base = normalizeServerUrl(state.serverUrl);
+      if (!base) return '';
+      return base.replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
+    }
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${location.host}`;
+  }
+
+  function connectSignaling(forceReconnect = false) {
+    if (forceReconnect && state.ws) {
+      try {
+        state.ws.onclose = null;
+        state.ws.close();
+      } catch {}
+      state.ws = null;
+      state.wsConnected = false;
+    }
+
     if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
 
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${proto}//${location.host}`;
+    const wsUrl = resolveWsUrl();
+    if (!wsUrl) {
+      updateWsStatus('offline', 'اضغط «الخادم» للبحث عن الكمبيوتر');
+      return;
+    }
+
     updateWsStatus('connecting', 'جاري الاتصال بخادم الإشارة...');
 
     const ws = new WebSocket(wsUrl);
@@ -1372,6 +1415,12 @@
       dl.href = blobUrl;
       dl.download = msg.fileName || 'image.png';
       dl.textContent = 'تحميل';
+      if (isAndroidApk) {
+        dl.addEventListener('click', (e) => {
+          e.preventDefault();
+          downloadBlobNative(msg.blob, msg.fileName || 'image.png');
+        });
+      }
 
       actions.appendChild(info);
       actions.appendChild(dl);
@@ -1419,6 +1468,12 @@
       dl.href = blobUrl;
       dl.download = msg.fileName || 'file';
       dl.textContent = 'تنزيل';
+      if (isAndroidApk) {
+        dl.addEventListener('click', (e) => {
+          e.preventDefault();
+          downloadBlobNative(msg.blob, msg.fileName || 'file');
+        });
+      }
 
       card.appendChild(dl);
       bubble.appendChild(card);
@@ -1492,6 +1547,71 @@
     el.lightboxDownloadBtn.download = filename || 'image.png';
     el.imageLightbox.classList.remove('hidden');
   }
+
+  function downloadBlobNative(blob, filename) {
+    if (!isAndroidApk || !window.AndroidBridge.saveBase64File) return;
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const dataUrl = String(reader.result || '');
+      const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      window.AndroidBridge.saveBase64File(filename, blob.type || 'application/octet-stream', base64);
+    };
+    reader.readAsDataURL(blob);
+  }
+
+  function openServerConfigModal() {
+    el.serverUrlInput.value = state.serverUrl || '';
+    el.scanStatusHint.classList.add('hidden');
+    el.serverConfigModal.classList.remove('hidden');
+  }
+
+  function closeServerConfigModal() {
+    el.serverConfigModal.classList.add('hidden');
+  }
+
+  function startAndroidLanScan() {
+    if (!isAndroidApk || !window.AndroidBridge.scanLanForServer) return;
+    el.scanStatusHint.textContent = 'جاري البحث التلقائي عن الكمبيوتر في شبكة الواي فاي...';
+    el.scanStatusHint.classList.remove('hidden');
+    window.AndroidBridge.scanLanForServer();
+  }
+
+  window.onLanServerFound = function (foundUrl) {
+    if (foundUrl) {
+      state.serverUrl = normalizeServerUrl(foundUrl);
+      localStorage.setItem(STORAGE_KEYS.SERVER_URL, state.serverUrl);
+      el.serverUrlInput.value = state.serverUrl;
+      el.scanStatusHint.textContent = `تم العثور على الخادم: ${state.serverUrl}`;
+      el.scanStatusHint.classList.remove('hidden');
+      closeServerConfigModal();
+      showToast(`تم الاتصال التلقائي بخادم الشبكة (${state.serverUrl})`, 'success');
+      connectSignaling(true);
+    } else {
+      el.scanStatusHint.textContent = 'لم يتم العثور على خادم شغال على الواي فاي. شغّل LocalDrop على الكمبيوتر أو أدخل الرابط يدوياً.';
+      el.scanStatusHint.classList.remove('hidden');
+      openServerConfigModal();
+    }
+  };
+
+  window.handleAndroidBack = function () {
+    if (!el.imageLightbox.classList.contains('hidden')) {
+      closeLightbox();
+      return true;
+    }
+    if (!el.serverConfigModal.classList.contains('hidden')) {
+      closeServerConfigModal();
+      return true;
+    }
+    if (!el.mobileAppModal.classList.contains('hidden')) {
+      closeMobileQrModal();
+      return true;
+    }
+    if (el.app.classList.contains('mobile-chat-open')) {
+      closeMobileChat();
+      return true;
+    }
+    return false;
+  };
 
   function closeLightbox() {
     el.imageLightbox.classList.add('hidden');
@@ -1707,6 +1827,17 @@
 
     // Lightbox
     el.lightboxCloseBtn.addEventListener('click', closeLightbox);
+    el.lightboxDownloadBtn.addEventListener('click', async (e) => {
+      if (!isAndroidApk) return;
+      e.preventDefault();
+      try {
+        const res = await fetch(el.lightboxImg.src);
+        const blob = await res.blob();
+        downloadBlobNative(blob, el.lightboxFilename.textContent || 'image.png');
+      } catch {
+        showToast('تعذر حفظ الصورة', 'warning');
+      }
+    });
     el.imageLightbox.addEventListener('click', (e) => {
       if (e.target === el.imageLightbox || e.target.classList.contains('lightbox-content')) {
         closeLightbox();
@@ -1733,6 +1864,25 @@
         showToast(url, 'info');
       }
     });
+
+    // Android APK Server Config Modal
+    el.openServerConfigBtn.addEventListener('click', openServerConfigModal);
+    el.closeServerConfigBtn.addEventListener('click', closeServerConfigModal);
+    el.serverConfigModal.addEventListener('click', (e) => {
+      if (e.target === el.serverConfigModal) closeServerConfigModal();
+    });
+    el.saveServerUrlBtn.addEventListener('click', () => {
+      const cleaned = normalizeServerUrl(el.serverUrlInput.value);
+      if (!cleaned) {
+        showToast('يرجى إدخال رابط الخادم (مثال: http://192.168.1.6:3000)', 'warning');
+        return;
+      }
+      state.serverUrl = cleaned;
+      localStorage.setItem(STORAGE_KEYS.SERVER_URL, cleaned);
+      closeServerConfigModal();
+      connectSignaling(true);
+    });
+    el.autoScanServerBtn.addEventListener('click', startAndroidLanScan);
 
     // PWA Install Prompt
     window.addEventListener('beforeinstallprompt', (e) => {
@@ -1765,8 +1915,21 @@
     await LocalDropDB.init();
     await refreshSavedContacts();
     bindEvents();
-    registerServiceWorker();
-    connectSignaling();
+
+    if (isAndroidApk) {
+      el.openServerConfigBtn.classList.remove('hidden');
+      el.openMobileQrBtn.classList.add('hidden');
+      state.serverUrl = normalizeServerUrl(localStorage.getItem(STORAGE_KEYS.SERVER_URL) || '');
+      if (state.serverUrl) {
+        connectSignaling();
+      } else {
+        updateWsStatus('connecting', 'جاري البحث عن خادم الكمبيوتر على الواي فاي...');
+        startAndroidLanScan();
+      }
+    } else {
+      registerServiceWorker();
+      connectSignaling();
+    }
   }
 
   init();
