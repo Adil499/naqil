@@ -182,26 +182,34 @@ function main() {
   const alignedApk = path.join(workDir, 'aligned.apk');
   run(zipalign, ['-f', '-p', '4', unsignedApk, alignedApk]);
 
-  // 7. Create or reuse signing keystore
-  const keystorePath = path.join(workDir, 'localdrop-release.keystore');
-  run(keytool, [
-    '-genkeypair',
-    '-v',
-    '-keystore', keystorePath,
-    '-alias', 'localdrop',
-    '-keyalg', 'RSA',
-    '-keysize', '2048',
-    '-validity', '10000',
-    '-storepass', 'localdrop123',
-    '-keypass', 'localdrop123',
-    '-dname', 'CN=Naqil, OU=Mobile, O=Naqil, L=Local, ST=Local, C=US',
-  ]);
+  // 7. Create once or reuse persistent signing keystore so future APK updates install cleanly without conflicts
+  const keystorePath = path.join(ANDROID_APP_DIR, 'naqil-release.keystore');
+  if (!fs.existsSync(keystorePath)) {
+    const tempKeystore = path.join(workDir, 'naqil-release.keystore');
+    run(keytool, [
+      '-genkeypair',
+      '-v',
+      '-keystore', tempKeystore,
+      '-alias', 'localdrop',
+      '-keyalg', 'RSA',
+      '-keysize', '2048',
+      '-validity', '10000',
+      '-storepass', 'localdrop123',
+      '-keypass', 'localdrop123',
+      '-dname', 'CN=Naqil, OU=Mobile, O=Naqil, L=Local, ST=Local, C=US',
+    ]);
+    fs.copyFileSync(tempKeystore, keystorePath);
+  }
+
+  // Copy persistent keystore to ASCII workDir so Windows apksigner.bat handles Unicode repo paths cleanly
+  const workKeystore = path.join(workDir, 'naqil-release.keystore');
+  fs.copyFileSync(keystorePath, workKeystore);
 
   // 8. Sign APK (v1 + v2 + v3 for full compatibility across Android 7-16)
   const signedApk = path.join(workDir, 'Naqil.apk');
   run(apksigner, [
     'sign',
-    '--ks', keystorePath,
+    '--ks', workKeystore,
     '--ks-key-alias', 'localdrop',
     '--ks-pass', 'pass:localdrop123',
     '--key-pass', 'pass:localdrop123',
