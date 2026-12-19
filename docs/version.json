@@ -5,6 +5,6 @@
   "notes": "إضافة دعم نسخة الآيفون الأصلية (Naqil.ipa) عبر Codemagic مع جسر iOS مدمج وزر «نسخة الآيفون» في صفحة التحميل.",
   "apkUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.apk",
   "exeUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.exe",
-  "ipaUrl": "https://github.com/Adil499/naqil/releases/latest/download/Naqil.ipa",
+  "ipaUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.ipa",
   "pageUrl": "https://adil499.github.io/naqil/"
 }

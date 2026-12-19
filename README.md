@@ -97,9 +97,12 @@ node server.js
 ├── Stop-LocalDrop.bat      # إيقاف خادم الخلفية
 ├── dist/
 │   ├── Naqil.exe           # تطبيق الويندوز المستقل بالكامل (بدون Node.js)
-│   └── Naqil.apk           # تطبيق الأندرويد الجاهز والموقّع باسم «ناقل»
+│   ├── Naqil.apk           # تطبيق الأندرويد الجاهز والموقّع باسم «ناقل»
+│   └── Naqil.ipa           # تطبيق الآيفون (Unsigned IPA مبني عبر Codemagic)
 ├── windows-app/            # الكود المصدري لتطبيق الويندوز (C#) وسكربت البناء (build-exe.js)
 ├── android-app/            # الكود المصدري لتطبيق الأندرويد وسكربت البناء (build-apk.js)
+├── ios-app/                # الكود المصدري لتطبيق الآيفون (Swift + WKWebView)
+├── codemagic.yaml          # إعداد البناء السحابي التلقائي لنسخة iOS على Codemagic
 ├── public/
 │   ├── index.html          # الواجهة العربية الكاملة (RTL)
 │   ├── styles.css          # النمط الداكن المتجاوب
