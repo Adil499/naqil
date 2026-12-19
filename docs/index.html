@@ -149,6 +149,124 @@
       background: rgba(16, 185, 129, 0.1);
     }
 
+    .btn-ios {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      padding: 15px 22px;
+      border-radius: 16px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid rgba(147, 51, 234, 0.45);
+      transition: border-color 0.15s, background 0.15s;
+      min-width: 220px;
+      font-family: inherit;
+    }
+
+    .btn-ios:hover {
+      border-color: var(--purple);
+      background: rgba(147, 51, 234, 0.14);
+    }
+
+    .ios-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      background: rgba(0, 0, 0, 0.78);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .ios-modal-backdrop.hidden {
+      display: none;
+    }
+
+    .ios-modal-card {
+      width: 100%;
+      max-width: 470px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    .ios-modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .ios-modal-head h3 {
+      font-size: 1.12rem;
+      font-weight: 800;
+    }
+
+    .ios-close-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+
+    .ios-option-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ios-option-box.recommended {
+      border-color: rgba(16, 185, 129, 0.45);
+    }
+
+    .ios-option-box h4 {
+      font-size: 0.94rem;
+      font-weight: 800;
+    }
+
+    .ios-option-box p, .ios-option-box ol {
+      font-size: 0.83rem;
+      color: var(--muted);
+      line-height: 1.65;
+    }
+
+    .ios-option-box ol {
+      padding-right: 18px;
+    }
+
+    .btn-ipa-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 16px;
+      border-radius: 12px;
+      background: var(--grad);
+      color: #FFFFFF;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.88rem;
+      margin-top: 4px;
+    }
+
     .meta-notes {
       display: flex;
       flex-wrap: wrap;
@@ -300,7 +418,7 @@
     @media (max-width: 640px) {
       .container { padding: 18px 14px 48px; }
       .hero { padding: 26px 16px; border-radius: 20px; }
-      .btn-download, .btn-secondary { width: 100%; min-width: 0; padding: 14px 16px; font-size: 0.96rem; }
+      .btn-download, .btn-secondary, .btn-ios { width: 100%; min-width: 0; padding: 14px 16px; font-size: 0.96rem; }
       .grid-4, .steps-grid { grid-template-columns: 1fr; }
     }
   </style>
@@ -311,7 +429,7 @@
       <div class="logo-wrap">
         <img src="./images/logo.png" alt="شعار تطبيق ناقل" />
       </div>
-      <div class="version-pill">الإصدار 1.3.3 • مجاني ومفتوح المصدر • آمن 100%</div>
+      <div class="version-pill">الإصدار 1.3.4 • مجاني ومفتوح المصدر • آمن 100%</div>
       <h1>حمّل تطبيق ناقل (Naqil)</h1>
       <p>
         أسرع طريقة للمراسلة ونقل الصور والفيديوهات والملفات الكبيرة مباشرة بين جوالك وكمبيوترك عبر الواي فاي —
@@ -344,14 +462,21 @@
           </svg>
           <span>تحميل تطبيق الكمبيوتر الآن (Windows .EXE)</span>
         </a>
+
+        <button id="openIosModalBtn" type="button" class="btn-ios">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+            <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/>
+          </svg>
+          <span>نسخة الآيفون (iPhone / iOS)</span>
+        </button>
       </div>
 
       <div class="meta-notes">
-        <span>أندرويد: 333 KB</span>
+        <span>أندرويد (APK)</span>
         <span>•</span>
-        <span>ويندوز: 795 KB (يعمل فوراً بدون برامج إضافية)</span>
+        <span>ويندوز (EXE بدون تثبيت)</span>
         <span>•</span>
-        <span>مشاركة مباشرة من واتساب</span>
+        <span>آيفون (PWA + IPA)</span>
       </div>
     </section>
 
@@ -447,5 +572,54 @@
       تطبيق ناقل (Naqil) — مراسلة ونقل ملفات محلي ومشفّر بالكامل P2P
     </footer>
   </div>
+
+  <!-- iPhone / iOS Modal -->
+  <div id="iosModal" class="ios-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="iosModalTitle">
+    <div class="ios-modal-card">
+      <div class="ios-modal-head">
+        <h3 id="iosModalTitle">تثبيت تطبيق ناقل على الآيفون (iOS)</h3>
+        <button id="closeIosModalBtn" type="button" class="ios-close-btn" aria-label="إغلاق">✕</button>
+      </div>
+
+      <div class="ios-option-box recommended">
+        <h4>1) التثبيت الفوري عبر Safari (الأسهل — بدون كمبيوتر ومدى الحياة)</h4>
+        <ol>
+          <li>افتح تطبيق <strong>ناقل</strong> على الكمبيوتر واضغط <strong>الإعدادات ← ربط الجوال (QR)</strong>.</li>
+          <li>امسح رمز الـ QR بكاميرا الآيفون وافتح الرابط في متصفح <strong>Safari</strong>.</li>
+          <li>اضغط زر المشاركة <strong>( ↑ )</strong> بالأسفل ← <strong>«إضافة إلى الشاشة الرئيسية»</strong> ليفتح كتطبيق كامل مستقل!</li>
+        </ol>
+      </div>
+
+      <div class="ios-option-box">
+        <h4>2) تحميل ملف التطبيق المباشر (Naqil.ipa — Unsigned)</h4>
+        <p>مخصص لمستخدمي التثبيت الجانبي عبر <strong>AltStore</strong> أو <strong>Sideloadly</strong> أو <strong>TrollStore</strong> (مبني تلقائياً عبر Codemagic):</p>
+        <a
+          class="btn-ipa-link"
+          href="https://github.com/Adil499/naqil/releases/latest/download/Naqil.ipa"
+        >
+          تحميل ملف Naqil.ipa للآيفون
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var openBtn = document.getElementById('openIosModalBtn');
+      var closeBtn = document.getElementById('closeIosModalBtn');
+      var modal = document.getElementById('iosModal');
+      if (openBtn && modal) {
+        openBtn.addEventListener('click', function () { modal.classList.remove('hidden'); });
+      }
+      if (closeBtn && modal) {
+        closeBtn.addEventListener('click', function () { modal.classList.add('hidden'); });
+      }
+      if (modal) {
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) modal.classList.add('hidden');
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

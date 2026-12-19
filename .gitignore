@@ -2,5 +2,10 @@ node_modules/
 *.log
 *.lnk
 *.keystore
+build-artifacts/
+ios-app/Naqil/www/
+ios-app/Naqil.xcodeproj/
+ios-app/build/
+ios-app/Naqil/Assets.xcassets/AppIcon.appiconset/icon-1024.png
 .DS_Store
 Thumbs.db

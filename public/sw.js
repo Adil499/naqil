@@ -1,4 +1,4 @@
-const CACHE_NAME = 'naqil-v9';
+const CACHE_NAME = 'naqil-v10';
 const APP_SHELL = [
   '/',
   '/index.html',

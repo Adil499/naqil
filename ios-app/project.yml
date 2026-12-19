@@ -1,0 +1,32 @@
+name: Naqil
+options:
+  bundleIdPrefix: com.adil499
+  deploymentTarget:
+    iOS: "15.0"
+  xcodeVersion: "15.0"
+
+targets:
+  Naqil:
+    type: application
+    platform: iOS
+    sources:
+      - path: Naqil
+        excludes:
+          - Info.plist
+          - www
+      - path: Naqil/www
+        type: folder
+    settings:
+      base:
+        INFOPLIST_FILE: Naqil/Info.plist
+        PRODUCT_NAME: Naqil
+        PRODUCT_BUNDLE_IDENTIFIER: com.adil499.naqil
+        MARKETING_VERSION: "1.3.4"
+        CURRENT_PROJECT_VERSION: "11"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_BITCODE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""

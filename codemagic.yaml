@@ -1,0 +1,70 @@
+workflows:
+  ios-unsigned-ipa:
+    name: Build Naqil iOS (Unsigned IPA)
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install XcodeGen and sync web assets + AppIcon
+        script: |
+          set -e
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+          rm -rf ios-app/Naqil/www
+          mkdir -p ios-app/Naqil/www
+          cp -R public/* ios-app/Naqil/www/
+
+          mkdir -p ios-app/Naqil/Assets.xcassets/AppIcon.appiconset
+          sips -z 1024 1024 public/icons/icon-512.png --out ios-app/Naqil/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+
+      - name: Generate Xcode project and compile Naqil.ipa
+        script: |
+          set -e
+          cd ios-app
+          xcodegen generate
+
+          xcodebuild \
+            -project Naqil.xcodeproj \
+            -scheme Naqil \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          mkdir -p build/Payload
+          cp -R build/Build/Products/Release-iphoneos/Naqil.app build/Payload/
+          mkdir -p ../build-artifacts
+          (cd build && zip -qr ../../build-artifacts/Naqil.ipa Payload)
+          ls -lh ../build-artifacts/Naqil.ipa
+
+      - name: Optional auto-publish Naqil.ipa to GitHub Releases (if GH_TOKEN is set)
+        script: |
+          set -e
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "GH_TOKEN not set; skipping automatic GitHub Release upload (Naqil.ipa is available in Codemagic Artifacts)."
+            exit 0
+          fi
+
+          if ! command -v gh >/dev/null 2>&1; then
+            brew install gh
+          fi
+
+          export GITHUB_TOKEN="$GH_TOKEN"
+          TAG="v1.3.4-ios"
+          if gh release view "$TAG" --repo Adil499/naqil >/dev/null 2>&1; then
+            gh release upload "$TAG" build-artifacts/Naqil.ipa --clobber --repo Adil499/naqil
+          else
+            gh release create "$TAG" build-artifacts/Naqil.ipa \
+              --repo Adil499/naqil \
+              --title "Naqil iOS ($TAG)" \
+              --notes "Unsigned iOS IPA built automatically via Codemagic for AltStore / Sideloadly / TrollStore."
+          fi
+
+    artifacts:
+      - build-artifacts/Naqil.ipa

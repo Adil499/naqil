@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.3.3';
-  const APP_VERSION_CODE = 10;
+  const APP_VERSION = '1.3.4';
+  const APP_VERSION_CODE = 11;
   const UPDATE_MANIFEST_URLS = [
     'https://adil499.github.io/naqil/version.json',
     'https://raw.githubusercontent.com/Adil499/naqil/main/docs/version.json',
@@ -2217,8 +2217,11 @@
     if (!info) return;
 
     const ua = navigator.userAgent || '';
+    const isIosNative = isAndroidApk && window.AndroidBridge.platform === 'ios';
     let targetUrl = info.pageUrl || 'https://adil499.github.io/naqil/';
-    if (isAndroidApk || /Android/i.test(ua)) {
+    if (isIosNative) {
+      targetUrl = info.ipaUrl || targetUrl;
+    } else if (isAndroidApk || /Android/i.test(ua)) {
       targetUrl = info.apkUrl || targetUrl;
     } else if (/Windows/i.test(ua)) {
       targetUrl = info.exeUrl || targetUrl;
