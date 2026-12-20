@@ -9,6 +9,8 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -23,6 +25,22 @@ namespace NaqilDesktop
     {
         private const int DefaultPort = 3000;
         private static int _port = DefaultPort;
+        private static string _runtimeDir;
+        private static int _wmShowMe;
+
+        private static readonly IntPtr HWND_BROADCAST = new IntPtr(0xFFFF);
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern int RegisterWindowMessage(string lpString);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool SetDllDirectory(string lpPathName);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern IntPtr LoadLibrary(string lpFileName);
 
         [STAThread]
         private static void Main(string[] args)
@@ -36,34 +54,36 @@ namespace NaqilDesktop
             }
 
             bool headlessTest = args != null && args.Any(a => string.Equals(a, "--headless", StringComparison.OrdinalIgnoreCase));
+            bool startMinimized = args != null && args.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+            _wmShowMe = RegisterWindowMessage("NAQIL_DESKTOP_SHOW_WINDOW_" + _port);
 
             bool createdNew;
             using (var mutex = new Mutex(true, "Local\\NaqilDesktopApp_" + _port, out createdNew))
             {
                 if (!createdNew)
                 {
-                    // Already running in tray: just open the app window and exit
-                    if (!headlessTest) OpenAppWindow(_port);
+                    if (!headlessTest && _wmShowMe != 0)
+                    {
+                        PostMessage(HWND_BROADCAST, _wmShowMe, IntPtr.Zero, IntPtr.Zero);
+                    }
                     return;
                 }
 
                 var server = new EmbeddedNaqilServer(_port);
+                bool serverStarted = false;
                 try
                 {
                     server.Start();
+                    serverStarted = true;
                 }
                 catch (Exception ex)
                 {
-                    if (!headlessTest)
-                    {
-                        // Port 3000 might already be served by node server.js; open window anyway
-                        OpenAppWindow(_port);
-                    }
-                    else
+                    if (headlessTest)
                     {
                         Console.Error.WriteLine("Server failed: " + ex.Message);
+                        return;
                     }
-                    return;
+                    // If port 3000 is already active (e.g., dev node server.js), still open the native window against localhost:3000
                 }
 
                 if (headlessTest)
@@ -73,107 +93,104 @@ namespace NaqilDesktop
                     return;
                 }
 
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
+                ExtractWebView2Runtime();
+                RunNativeDesktopWindow(serverStarted ? server : null, startMinimized);
 
-                OpenAppWindow(_port);
-
-                using (var tray = new NotifyIcon())
+                if (serverStarted)
                 {
-                    try
-                    {
-                        tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
-                    }
-                    catch
-                    {
-                        tray.Icon = SystemIcons.Application;
-                    }
-
-                    tray.Text = "ناقل (Naqil) — يعمل على الشبكة المحلية";
-                    tray.Visible = true;
-
-                    var menu = new ContextMenuStrip();
-                    menu.RightToLeft = RightToLeft.Yes;
-
-                    menu.Items.Add("فتح تطبيق ناقل", null, (s, e) => OpenAppWindow(_port));
-                    menu.Items.Add("نسخ رابط الجوال على الواي فاي", null, (s, e) =>
-                    {
-                        var ips = EmbeddedNaqilServer.GetLanAddresses();
-                        string url = ips.Count > 0 ? ("http://" + ips[0].Address + ":" + _port) : ("http://localhost:" + _port);
-                        try { Clipboard.SetText(url); } catch { }
-                        tray.ShowBalloonTip(2500, "ناقل (Naqil)", "تم نسخ رابط الجوال: " + url, ToolTipIcon.Info);
-                    });
-                    menu.Items.Add(new ToolStripSeparator());
-                    menu.Items.Add("إنهاء ناقل", null, (s, e) =>
-                    {
-                        tray.Visible = false;
-                        server.Stop();
-                        Application.Exit();
-                    });
-
-                    tray.ContextMenuStrip = menu;
-                    tray.DoubleClick += (s, e) => OpenAppWindow(_port);
-
-                    var lanList = EmbeddedNaqilServer.GetLanAddresses();
-                    string lanTip = lanList.Count > 0
-                        ? ("رابط الجوال: http://" + lanList[0].Address + ":" + _port)
-                        : ("يعمل على http://localhost:" + _port);
-                    tray.ShowBalloonTip(3500, "ناقل (Naqil) جاهز", lanTip, ToolTipIcon.Info);
-
-                    Application.Run();
                     server.Stop();
                 }
             }
         }
 
-        private static void OpenAppWindow(int port)
+        private static void ExtractWebView2Runtime()
         {
-            string url = "http://localhost:" + port;
-            string browser = FindAppBrowser();
-            try
+            _runtimeDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Naqil",
+                "runtime"
+            );
+            Directory.CreateDirectory(_runtimeDir);
+
+            string[] files =
             {
-                if (!string.IsNullOrEmpty(browser))
+                "WebView2Loader.dll",
+                "Microsoft.Web.WebView2.Core.dll",
+                "Microsoft.Web.WebView2.WinForms.dll"
+            };
+
+            Assembly asm = Assembly.GetExecutingAssembly();
+            foreach (string file in files)
+            {
+                string resName = "runtime/" + file;
+                string destPath = Path.Combine(_runtimeDir, file);
+                using (Stream src = asm.GetManifestResourceStream(resName))
                 {
-                    Process.Start(new ProcessStartInfo
+                    if (src == null) continue;
+                    bool needsWrite = !File.Exists(destPath) || new FileInfo(destPath).Length != src.Length;
+                    if (needsWrite)
                     {
-                        FileName = browser,
-                        Arguments = "--app=" + url + " --window-size=1180,760",
-                        UseShellExecute = false
-                    });
-                }
-                else
-                {
-                    Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+                        try
+                        {
+                            using (FileStream fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+                            {
+                                src.CopyTo(fs);
+                            }
+                        }
+                        catch
+                        {
+                        }
+                    }
                 }
             }
-            catch
+
+            SetDllDirectory(_runtimeDir);
+            string loaderPath = Path.Combine(_runtimeDir, "WebView2Loader.dll");
+            if (File.Exists(loaderPath))
             {
-                try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); } catch { }
+                LoadLibrary(loaderPath);
+            }
+
+            AppDomain.CurrentDomain.AssemblyResolve += (sender, eventArgs) =>
+            {
+                string shortName = new AssemblyName(eventArgs.Name).Name + ".dll";
+                string candidate = Path.Combine(_runtimeDir, shortName);
+                if (File.Exists(candidate))
+                {
+                    return Assembly.LoadFrom(candidate);
+                }
+                return null;
+            };
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RunNativeDesktopWindow(EmbeddedNaqilServer server, bool startMinimized)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) => LogFatal(e.Exception);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => LogFatal(e.ExceptionObject as Exception);
+            try
+            {
+                Application.Run(new NaqilMainForm(_port, server, _wmShowMe, startMinimized));
+            }
+            catch (Exception ex)
+            {
+                LogFatal(ex);
             }
         }
 
-        private static string FindAppBrowser()
+        private static void LogFatal(Exception ex)
         {
-            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-
-            string[] candidates =
+            if (ex == null) return;
+            try
             {
-                Path.Combine(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
-                Path.Combine(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
-                Path.Combine(pf, "Google", "Chrome", "Application", "chrome.exe"),
-                Path.Combine(pf86, "Google", "Chrome", "Application", "chrome.exe"),
-                Path.Combine(localApp, "Google", "Chrome", "Application", "chrome.exe"),
-                Path.Combine(localApp, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
-                Path.Combine(pf, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
-            };
-
-            foreach (string c in candidates)
-            {
-                if (!string.IsNullOrEmpty(c) && File.Exists(c)) return c;
+                string logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Naqil");
+                Directory.CreateDirectory(logDir);
+                File.AppendAllText(Path.Combine(logDir, "error.log"), DateTime.Now + "\r\n" + ex + "\r\n\r\n");
             }
-            return null;
+            catch { }
         }
     }
 

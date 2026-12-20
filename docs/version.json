@@ -1,8 +1,8 @@
 {
-  "version": "1.3.4",
-  "versionCode": 11,
-  "releasedAt": "2026-12-19",
-  "notes": "إضافة دعم نسخة الآيفون الأصلية (Naqil.ipa) عبر Codemagic مع جسر iOS مدمج وزر «نسخة الآيفون» في صفحة التحميل.",
+  "version": "1.4.0",
+  "versionCode": 12,
+  "releasedAt": "2026-12-20",
+  "notes": "تحويل نسخة الكمبيوتر إلى تطبيق ويندوز أصلي حقيقي بملف واحد (Naqil.exe عبر WebView2 بدون متصفح)، مع شريط عنوان داكن، بقاء بجانب الساعة عند الإغلاق، وخيار التشغيل التلقائي مع الويندوز.",
   "apkUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.apk",
   "exeUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.exe",
   "ipaUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.ipa",

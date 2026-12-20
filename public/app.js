@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.3.4';
-  const APP_VERSION_CODE = 11;
+  const APP_VERSION = '1.4.0';
+  const APP_VERSION_CODE = 12;
   const UPDATE_MANIFEST_URLS = [
     'https://adil499.github.io/naqil/version.json',
     'https://raw.githubusercontent.com/Adil499/naqil/main/docs/version.json',

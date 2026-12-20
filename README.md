@@ -42,10 +42,10 @@
 
 ---
 
-### أولاً: تطبيق الكمبيوتر المباشر (Windows .EXE) — بدون أي تثبيت أو Node.js!
+### أولاً: تطبيق الكمبيوتر الأصلي المباشر (Windows .EXE) — بدون متصفح وبدون Node.js!
 
-- نزّل الملف المستقل **[dist/Naqil.exe](dist/Naqil.exe)** ← **[تحميل Naqil.exe مباشرة](https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.exe)** (حجم 795 KB فقط!).
-- اضغط عليه **مرتين فقط** — يشتغل فوراً بنافذة تطبيق مستقلة وأيقونة في شريط المهام (System Tray)، بدون الحاجة لتثبيت Node.js أو فك ضغط أو أي أوامر!
+- نزّل الملف المستقل **[dist/Naqil.exe](dist/Naqil.exe)** ← **[تحميل Naqil.exe مباشرة](https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.exe)** (حجم 1.6 MB فقط!).
+- **تطبيق ويندوز أصلي حقيقي (WebView2)** يفتح في نافذته المستقلة الداكنة (بدون فتح Chrome أو Edge!) مع خادم مدمج بداخله، تصغير بجانب الساعة عند الضغط على `✕`، وخيار **«تشغيل تلقائي مع الويندوز»** في قائمة الأيقونة!
 - لإعادة بناء `Naqil.exe` للمطورين على ويندوز:
   ```bash
   npm run build:exe
