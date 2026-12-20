@@ -149,6 +149,28 @@ namespace NaqilDesktop
                 core.Settings.IsZoomControlEnabled = false;
                 core.Settings.AreDefaultContextMenusEnabled = true;
 
+                // Clear stale HTTP/SW cache when upgrading to a newer Naqil.exe while preserving IndexedDB & localStorage
+                try
+                {
+                    string verFile = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "Naqil",
+                        "last-version.txt"
+                    );
+                    string lastVer = File.Exists(verFile) ? File.ReadAllText(verFile).Trim() : "";
+                    string curVer = Program.AppVersionCode.ToString();
+                    if (lastVer != curVer)
+                    {
+                        await core.Profile.ClearBrowsingDataAsync(
+                            CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.CacheStorage
+                        );
+                        File.WriteAllText(verFile, curVer);
+                    }
+                }
+                catch
+                {
+                }
+
                 core.PermissionRequested += (s, e) =>
                 {
                     if (e.PermissionKind == CoreWebView2PermissionKind.Microphone ||

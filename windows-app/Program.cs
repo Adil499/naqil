@@ -23,6 +23,7 @@ namespace NaqilDesktop
 {
     internal static class Program
     {
+        public const int AppVersionCode = 14;
         private const int DefaultPort = 3000;
         private static int _port = DefaultPort;
         private static string _runtimeDir;
@@ -58,16 +59,30 @@ namespace NaqilDesktop
             _wmShowMe = RegisterWindowMessage("NAQIL_DESKTOP_SHOW_WINDOW_" + _port);
 
             bool createdNew;
-            using (var mutex = new Mutex(true, "Local\\NaqilDesktopApp_" + _port, out createdNew))
+            Mutex mutex = new Mutex(true, "Local\\NaqilDesktopApp_" + _port, out createdNew);
+            if (!createdNew)
             {
+                if (!headlessTest && IsRunningInstanceOlder(_port))
+                {
+                    mutex.Dispose();
+                    StopOtherNaqilInstances();
+                    Thread.Sleep(600);
+                    mutex = new Mutex(true, "Local\\NaqilDesktopApp_" + _port, out createdNew);
+                }
+
                 if (!createdNew)
                 {
+                    mutex.Dispose();
                     if (!headlessTest && _wmShowMe != 0)
                     {
                         PostMessage(HWND_BROADCAST, _wmShowMe, IntPtr.Zero, IntPtr.Zero);
                     }
                     return;
                 }
+            }
+
+            using (mutex)
+            {
 
                 var server = new EmbeddedNaqilServer(_port);
                 bool serverStarted = false;
@@ -101,6 +116,55 @@ namespace NaqilDesktop
                     server.Stop();
                 }
             }
+        }
+
+        private static bool IsRunningInstanceOlder(int port)
+        {
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/health");
+                req.Timeout = 500;
+                req.ReadWriteTimeout = 500;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var reader = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    string body = reader.ReadToEnd();
+                    var m = Regex.Match(body, "\"appVersionCode\"\\s*:\\s*(\\d+)");
+                    if (!m.Success) return true;
+                    int runningVer;
+                    if (int.TryParse(m.Groups[1].Value, out runningVer))
+                    {
+                        return AppVersionCode > runningVer;
+                    }
+                }
+            }
+            catch
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private static void StopOtherNaqilInstances()
+        {
+            int myPid = Process.GetCurrentProcess().Id;
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("Naqil"))
+                {
+                    try
+                    {
+                        if (p.Id != myPid)
+                        {
+                            p.Kill();
+                            p.WaitForExit(1500);
+                        }
+                    }
+                    catch { }
+                    finally { p.Dispose(); }
+                }
+            }
+            catch { }
         }
 
         private static void ExtractWebView2Runtime()
@@ -455,7 +519,7 @@ namespace NaqilDesktop
 
             if (reqPath == "/health")
             {
-                string json = "{\"ok\":true,\"service\":\"Naqil\",\"timestamp\":" + NowMs() + "}";
+                string json = "{\"ok\":true,\"service\":\"Naqil\",\"appVersionCode\":" + Program.AppVersionCode + ",\"timestamp\":" + NowMs() + "}";
                 SendHttpResponse(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json));
                 return;
             }
@@ -836,7 +900,8 @@ namespace NaqilDesktop
             string head = "HTTP/1.1 " + status + " " + reason + "\r\n"
                         + "Content-Type: " + contentType + "\r\n"
                         + "Content-Length: " + body.Length + "\r\n"
-                        + "Cache-Control: no-cache\r\n"
+                        + "Cache-Control: no-store, no-cache, must-revalidate\r\n"
+                        + "Pragma: no-cache\r\n"
                         + extraHeaders
                         + "Connection: close\r\n\r\n";
             byte[] headBytes = Encoding.ASCII.GetBytes(head);

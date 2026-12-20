@@ -1,8 +1,8 @@
 {
-  "version": "1.4.1",
-  "versionCode": 13,
+  "version": "1.4.2",
+  "versionCode": 14,
   "releasedAt": "2026-12-20",
-  "notes": "إضافة علامات حالة الرسالة مثل واتساب: صح رمادي (تم الإرسال) ← صحّين رمادي (تم الاستلام) ← صحّين أخضر وبنفسجي بألوان شعار ناقل (تمت القراءة) في المحادثة وقائمة المحادثات.",
+  "notes": "إصلاح تحديث تطبيق الويندوز (Naqil.exe): إغلاق النسخة القديمة الشغالة في الخلفية تلقائياً عند فتح نسخة أحدث، ومسح الكاش القديم تلقائياً مع الحفاظ الكامل على سجل المحادثات.",
   "apkUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.apk",
   "exeUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.exe",
   "ipaUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.ipa",
