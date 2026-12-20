@@ -1,8 +1,8 @@
 {
-  "version": "1.4.2",
-  "versionCode": 14,
+  "version": "1.4.3",
+  "versionCode": 15,
   "releasedAt": "2026-12-20",
-  "notes": "إصلاح تحديث تطبيق الويندوز (Naqil.exe): إغلاق النسخة القديمة الشغالة في الخلفية تلقائياً عند فتح نسخة أحدث، ومسح الكاش القديم تلقائياً مع الحفاظ الكامل على سجل المحادثات.",
+  "notes": "إظهار عدّاد الرسائل غير المقروءة (1، 2، 3...) بوضوح مثل واتساب بجانب شارة P2P مع إبراز وقت ونص المحادثة غير المقروءة وعنوان النافذة.",
   "apkUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.apk",
   "exeUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.exe",
   "ipaUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.ipa",

@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.4.2';
-  const APP_VERSION_CODE = 14;
+  const APP_VERSION = '1.4.3';
+  const APP_VERSION_CODE = 15;
   const UPDATE_MANIFEST_URLS = [
     'https://adil499.github.io/naqil/version.json',
     'https://raw.githubusercontent.com/Adil499/naqil/main/docs/version.json',
@@ -1704,8 +1704,11 @@
 
     // 2. Active & Saved Chats ONLY (Tab 1: المحادثات)
     const totalUnread = state.savedContacts.reduce((acc, c) => acc + (c.unreadCount || 0), 0);
-    el.chatsUnreadDot.textContent = String(totalUnread);
+    el.chatsUnreadDot.textContent = totalUnread > 99 ? '99+' : String(totalUnread);
     el.chatsUnreadDot.classList.toggle('hidden', totalUnread === 0);
+    document.title = totalUnread > 0
+      ? `(${totalUnread}) ناقل (Naqil)`
+      : 'ناقل (Naqil) — مراسلة ونقل ملفات محلي P2P';
 
     const filteredChats = q
       ? state.savedContacts.filter(
@@ -1740,7 +1743,12 @@
         const isOnline = state.onlinePeers.has(contact.peerId);
         const session = state.sessions.get(contact.peerId);
         const isConnected = session && session.state === 'connected';
-        const unreadHtml = contact.unreadCount > 0 ? `<span class="unread-badge">${contact.unreadCount}</span>` : '';
+        const unreadCount = contact.unreadCount || 0;
+        const hasUnread = unreadCount > 0;
+        const unreadHtml = hasUnread
+          ? `<span class="unread-badge">${unreadCount > 99 ? '99+' : unreadCount}</span>`
+          : '';
+        const p2pHtml = isConnected ? '<span class="p2p-pill">P2P</span>' : '';
 
         const previewTicks = contact.lastMessageSender === 'me'
           ? `<span class="preview-ticks">${renderTicksHtml(contact.lastMessageStatus || 'sent')}</span>`
@@ -1748,7 +1756,7 @@
 
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `peer-item ${state.activePeerId === contact.peerId ? 'active' : ''}`;
+        btn.className = `peer-item ${state.activePeerId === contact.peerId ? 'active' : ''} ${hasUnread ? 'has-unread' : ''}`;
         btn.innerHTML = `
           <div class="peer-avatar-wrap">
             <div class="device-avatar">${escapeHtml(getInitial(contact.name))}</div>
@@ -1757,11 +1765,11 @@
           <div class="peer-item-body">
             <div class="peer-item-top">
               <span class="peer-item-name">${escapeHtml(contact.name || contact.peerId)}</span>
-              <span class="peer-item-time">${contact.lastMessageTime ? formatTime(contact.lastMessageTime) : ''}</span>
+              <span class="peer-item-time ${hasUnread ? 'unread-time' : ''}">${contact.lastMessageTime ? formatTime(contact.lastMessageTime) : ''}</span>
             </div>
             <div class="peer-item-sub">
-              <span class="peer-item-preview">${previewTicks}${escapeHtml(contact.lastMessage || contact.peerId)}</span>
-              ${isConnected ? '<span class="p2p-pill">P2P</span>' : unreadHtml}
+              <span class="peer-item-preview ${hasUnread ? 'unread-preview' : ''}">${previewTicks}${escapeHtml(contact.lastMessage || contact.peerId)}</span>
+              <span class="peer-item-badges">${p2pHtml}${unreadHtml}</span>
             </div>
           </div>
         `;

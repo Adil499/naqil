@@ -23,7 +23,7 @@ namespace NaqilDesktop
 {
     internal static class Program
     {
-        public const int AppVersionCode = 14;
+        public const int AppVersionCode = 15;
         private const int DefaultPort = 3000;
         private static int _port = DefaultPort;
         private static string _runtimeDir;

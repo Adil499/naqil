@@ -488,15 +488,33 @@ button {
 .unread-badge {
   background: var(--green);
   color: #04130D;
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   font-weight: 800;
-  min-width: 21px;
-  height: 21px;
+  min-width: 22px;
+  height: 22px;
   padding: 0 6px;
   border-radius: 99px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.45);
+}
+
+.peer-item-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.peer-item-time.unread-time {
+  color: var(--green);
+  font-weight: 700;
+}
+
+.peer-item-preview.unread-preview {
+  color: var(--text);
+  font-weight: 600;
 }
 
 .p2p-pill {
