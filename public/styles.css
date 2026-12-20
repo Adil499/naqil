@@ -1313,9 +1313,32 @@ button {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 5px;
   font-size: 0.69rem;
   color: var(--text-muted);
+}
+
+.msg-ticks {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.msg-ticks.sent,
+.msg-ticks.delivered {
+  color: #8B92A6;
+}
+
+.msg-ticks.read {
+  filter: drop-shadow(0 0 4px rgba(16, 185, 129, 0.35));
+}
+
+.preview-ticks {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  vertical-align: middle;
 }
 
 /* Media Bubbles */

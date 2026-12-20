@@ -1,8 +1,8 @@
 {
-  "version": "1.4.0",
-  "versionCode": 12,
+  "version": "1.4.1",
+  "versionCode": 13,
   "releasedAt": "2026-12-20",
-  "notes": "تحويل نسخة الكمبيوتر إلى تطبيق ويندوز أصلي حقيقي بملف واحد (Naqil.exe عبر WebView2 بدون متصفح)، مع شريط عنوان داكن، بقاء بجانب الساعة عند الإغلاق، وخيار التشغيل التلقائي مع الويندوز.",
+  "notes": "إضافة علامات حالة الرسالة مثل واتساب: صح رمادي (تم الإرسال) ← صحّين رمادي (تم الاستلام) ← صحّين أخضر وبنفسجي بألوان شعار ناقل (تمت القراءة) في المحادثة وقائمة المحادثات.",
   "apkUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.apk",
   "exeUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.exe",
   "ipaUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.ipa",

@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.4.0';
-  const APP_VERSION_CODE = 12;
+  const APP_VERSION = '1.4.1';
+  const APP_VERSION_CODE = 13;
   const UPDATE_MANIFEST_URLS = [
     'https://adil499.github.io/naqil/version.json',
     'https://raw.githubusercontent.com/Adil499/naqil/main/docs/version.json',
@@ -868,6 +868,7 @@
       if (state.pendingShare && state.shareTargetPeerId === session.peerId && state.activePeerId === session.peerId) {
         await sendPendingShareToActivePeer();
       }
+      await sendPendingReadReceipts(session.peerId);
     };
 
     dc.onclose = () => {
@@ -1012,6 +1013,7 @@
       sender: 'me',
       type: 'text',
       text: cleaned,
+      status: 'sent',
       timestamp,
     };
 
@@ -1021,6 +1023,9 @@
       name: resolvePeerDisplayName(session.peerId),
       lastMessage: cleaned,
       lastMessageTime: timestamp,
+      lastMessageId: msgId,
+      lastMessageSender: 'me',
+      lastMessageStatus: 'sent',
       unreadCount: 0,
       updatedAt: timestamp,
     });
@@ -1171,6 +1176,7 @@
         fileSize: totalSize,
         mimeType: mimeType || 'application/octet-stream',
         duration,
+        status: 'sent',
         timestamp,
       };
 
@@ -1180,6 +1186,9 @@
         name: resolvePeerDisplayName(session.peerId),
         lastMessage: previewLabelForMessage(record),
         lastMessageTime: timestamp,
+        lastMessageId: transferId,
+        lastMessageSender: 'me',
+        lastMessageStatus: 'sent',
         unreadCount: 0,
         updatedAt: timestamp,
       });
@@ -1195,6 +1204,69 @@
     }
   }
 
+  function isChatActivelyVisible(peerId) {
+    if (!peerId || state.activePeerId !== peerId) return false;
+    if (document.visibilityState !== 'visible') return false;
+    if (window.innerWidth <= 768 && !el.app.classList.contains('mobile-chat-open')) return false;
+    return true;
+  }
+
+  function sendReceiptPacket(session, status, ids) {
+    if (!session || !session.dc || session.dc.readyState !== 'open') return;
+    if (!Array.isArray(ids) || ids.length === 0) return;
+    try {
+      session.dc.send(JSON.stringify({ type: 'receipt', status, ids }));
+    } catch {}
+  }
+
+  async function sendPendingReadReceipts(peerId) {
+    if (!isChatActivelyVisible(peerId)) return;
+    const session = state.sessions.get(peerId);
+    if (!session || !session.dc || session.dc.readyState !== 'open') return;
+    const unreadIds = await LocalDropDB.collectUnreadIncomingIds(peerId);
+    if (unreadIds.length > 0) {
+      sendReceiptPacket(session, 'read', unreadIds);
+    }
+  }
+
+  function renderTicksHtml(status) {
+    const st = status || 'sent';
+    if (st === 'read') {
+      // Double checkmark in Naqil logo colors: emerald green + vibrant purple
+      return `<span class="msg-ticks read" title="تمت القراءة">
+        <svg viewBox="0 0 22 14" width="19" height="13" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="1.5 7.5 5.5 11.5 13 3" stroke="#00E676"></polyline>
+          <polyline points="7.5 7.5 11.5 11.5 19.5 2.5" stroke="#A855F7"></polyline>
+        </svg>
+      </span>`;
+    }
+    if (st === 'delivered') {
+      return `<span class="msg-ticks delivered" title="تم الاستلام">
+        <svg viewBox="0 0 22 14" width="19" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="1.5 7.5 5.5 11.5 13 3"></polyline>
+          <polyline points="7.5 7.5 11.5 11.5 19.5 2.5"></polyline>
+        </svg>
+      </span>`;
+    }
+    return `<span class="msg-ticks sent" title="تم الإرسال">
+      <svg viewBox="0 0 16 14" width="14" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="2 7.5 6 11.5 14 2.5"></polyline>
+      </svg>
+    </span>`;
+  }
+
+  function updateVisibleTicks(ids, nextStatus) {
+    if (!Array.isArray(ids) || ids.length === 0) return;
+    for (const id of ids) {
+      const row = el.messagesList.querySelector(`[data-msg-id="${CSS.escape(id)}"]`);
+      if (!row) continue;
+      const oldTick = row.querySelector('.msg-ticks');
+      if (oldTick) {
+        oldTick.outerHTML = renderTicksHtml(nextStatus);
+      }
+    }
+  }
+
   async function handleDataChannelMessage(session, data) {
     if (typeof data === 'string') {
       let msg;
@@ -1204,13 +1276,35 @@
         return;
       }
 
+      if (msg.type === 'receipt') {
+        const nextStatus = msg.status === 'read' ? 'read' : 'delivered';
+        const ids = Array.isArray(msg.ids) ? msg.ids : [];
+        const updated = await LocalDropDB.updateMessagesStatus(ids, nextStatus);
+        if (updated.length > 0) {
+          if (state.activePeerId === session.peerId) {
+            updateVisibleTicks(updated, nextStatus);
+          }
+          const contact = await LocalDropDB.getContact(session.peerId);
+          if (contact && contact.lastMessageSender === 'me' && updated.includes(contact.lastMessageId)) {
+            await LocalDropDB.upsertContact({
+              peerId: session.peerId,
+              lastMessageStatus: nextStatus,
+            });
+            await refreshSavedContacts();
+          }
+        }
+        return;
+      }
+
       if (msg.type === 'text') {
+        const isActivelyReading = isChatActivelyVisible(session.peerId);
         const record = {
           id: msg.id || `msg-${Date.now()}`,
           peerId: session.peerId,
           sender: 'peer',
           type: 'text',
           text: msg.text || '',
+          readSent: isActivelyReading,
           timestamp: msg.timestamp || Date.now(),
         };
 
@@ -1221,12 +1315,18 @@
           name: resolvePeerDisplayName(session.peerId),
           lastMessage: record.text,
           lastMessageTime: record.timestamp,
+          lastMessageId: record.id,
+          lastMessageSender: 'peer',
+          lastMessageStatus: '',
           updatedAt: record.timestamp,
         });
-        if (!isViewing) {
+        if (!isActivelyReading) {
           await LocalDropDB.incrementUnread(session.peerId);
         }
         await refreshSavedContacts();
+
+        // Always send delivered receipt immediately; send read receipt if actively viewing chat
+        sendReceiptPacket(session, isActivelyReading ? 'read' : 'delivered', [record.id]);
 
         if (isViewing) {
           appendMessageBubble(record);
@@ -1269,6 +1369,7 @@
         const { meta, chunks, progressBubble } = transfer;
         const blob = new Blob(chunks, { type: meta.mimeType || 'application/octet-stream' });
 
+        const isActivelyReading = isChatActivelyVisible(session.peerId);
         const record = {
           id: msg.transferId,
           peerId: session.peerId,
@@ -1279,6 +1380,7 @@
           fileSize: meta.size || blob.size,
           mimeType: meta.mimeType || 'application/octet-stream',
           duration: meta.duration || 0,
+          readSent: isActivelyReading,
           timestamp: meta.timestamp || Date.now(),
         };
 
@@ -1289,12 +1391,17 @@
           name: resolvePeerDisplayName(session.peerId),
           lastMessage: previewLabelForMessage(record),
           lastMessageTime: record.timestamp,
+          lastMessageId: record.id,
+          lastMessageSender: 'peer',
+          lastMessageStatus: '',
           updatedAt: record.timestamp,
         });
-        if (!isViewing) {
+        if (!isActivelyReading) {
           await LocalDropDB.incrementUnread(session.peerId);
         }
         await refreshSavedContacts();
+
+        sendReceiptPacket(session, isActivelyReading ? 'read' : 'delivered', [record.id]);
 
         if (isViewing) {
           const finalRow = buildMessageRow(record);
@@ -1635,6 +1742,10 @@
         const isConnected = session && session.state === 'connected';
         const unreadHtml = contact.unreadCount > 0 ? `<span class="unread-badge">${contact.unreadCount}</span>` : '';
 
+        const previewTicks = contact.lastMessageSender === 'me'
+          ? `<span class="preview-ticks">${renderTicksHtml(contact.lastMessageStatus || 'sent')}</span>`
+          : '';
+
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `peer-item ${state.activePeerId === contact.peerId ? 'active' : ''}`;
@@ -1649,7 +1760,7 @@
               <span class="peer-item-time">${contact.lastMessageTime ? formatTime(contact.lastMessageTime) : ''}</span>
             </div>
             <div class="peer-item-sub">
-              <span class="peer-item-preview">${escapeHtml(contact.lastMessage || contact.peerId)}</span>
+              <span class="peer-item-preview">${previewTicks}${escapeHtml(contact.lastMessage || contact.peerId)}</span>
               ${isConnected ? '<span class="p2p-pill">P2P</span>' : unreadHtml}
             </div>
           </div>
@@ -1681,6 +1792,7 @@
     await refreshSavedContacts();
     await updateActiveChatHeader();
     await renderMessages(peerId);
+    await sendPendingReadReceipts(peerId);
 
     // Auto-initiate P2P as soon as the user enters the chat (silent auto-accept if trusted, or shows trust modal if new)
     if (autoConnect && state.wsConnected && state.onlinePeers.has(peerId)) {
@@ -1807,6 +1919,7 @@
   function buildMessageRow(msg) {
     const row = document.createElement('div');
     row.className = `msg-row ${msg.sender === 'me' ? 'me' : 'peer'}`;
+    if (msg.id) row.dataset.msgId = msg.id;
 
     const bubble = document.createElement('div');
     bubble.className = 'msg-bubble';
@@ -1904,7 +2017,12 @@
 
     const meta = document.createElement('div');
     meta.className = 'msg-meta';
-    meta.textContent = formatTime(msg.timestamp);
+    const timeSpan = document.createElement('span');
+    timeSpan.textContent = formatTime(msg.timestamp);
+    meta.appendChild(timeSpan);
+    if (msg.sender === 'me') {
+      meta.insertAdjacentHTML('beforeend', renderTicksHtml(msg.status || 'sent'));
+    }
     bubble.appendChild(meta);
 
     row.appendChild(bubble);
@@ -2342,6 +2460,20 @@
     el.navProfileBtn.addEventListener('click', openProfileDrawer);
     el.openProfileBtn.addEventListener('click', openProfileDrawer);
     el.closeProfileBtn.addEventListener('click', closeProfileDrawer);
+
+    // Send read receipts whenever user switches back to this window/tab while inside a chat
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.activePeerId) {
+        LocalDropDB.resetUnread(state.activePeerId).then(refreshSavedContacts);
+        sendPendingReadReceipts(state.activePeerId);
+      }
+    });
+    window.addEventListener('focus', () => {
+      if (state.activePeerId) {
+        LocalDropDB.resetUnread(state.activePeerId).then(refreshSavedContacts);
+        sendPendingReadReceipts(state.activePeerId);
+      }
+    });
 
     // App Update controls
     el.checkUpdatesBtn.addEventListener('click', () => {

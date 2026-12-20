@@ -105,6 +105,18 @@
             partial.lastMessageTime !== undefined
               ? partial.lastMessageTime
               : existing?.lastMessageTime || 0,
+          lastMessageId:
+            partial.lastMessageId !== undefined
+              ? partial.lastMessageId
+              : existing?.lastMessageId || '',
+          lastMessageSender:
+            partial.lastMessageSender !== undefined
+              ? partial.lastMessageSender
+              : existing?.lastMessageSender || '',
+          lastMessageStatus:
+            partial.lastMessageStatus !== undefined
+              ? partial.lastMessageStatus
+              : existing?.lastMessageStatus || '',
           unreadCount:
             partial.unreadCount !== undefined
               ? partial.unreadCount
@@ -198,6 +210,45 @@
         const messages = await promisifyReq(index.getAll(IDBKeyRange.only(peerId)));
         messages.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
         setResult(messages);
+      });
+    },
+
+    async updateMessagesStatus(ids, nextStatus) {
+      const rank = { sent: 1, delivered: 2, read: 3 };
+      const nextRank = rank[nextStatus] || 1;
+      if (!Array.isArray(ids) || ids.length === 0) return [];
+
+      return runTransaction('messages', 'readwrite', async (tx, setResult) => {
+        const store = tx.objectStore('messages');
+        const updated = [];
+        for (const id of ids) {
+          const msg = await promisifyReq(store.get(id));
+          if (!msg || msg.sender !== 'me') continue;
+          const currRank = rank[msg.status || 'sent'] || 1;
+          if (nextRank > currRank) {
+            msg.status = nextStatus;
+            await promisifyReq(store.put(msg));
+            updated.push(id);
+          }
+        }
+        setResult(updated);
+      });
+    },
+
+    async collectUnreadIncomingIds(peerId) {
+      return runTransaction('messages', 'readwrite', async (tx, setResult) => {
+        const store = tx.objectStore('messages');
+        const index = store.index('peerId');
+        const messages = await promisifyReq(index.getAll(IDBKeyRange.only(peerId)));
+        const ids = [];
+        for (const msg of messages) {
+          if (msg.sender === 'peer' && !msg.readSent) {
+            msg.readSent = true;
+            await promisifyReq(store.put(msg));
+            ids.push(msg.id);
+          }
+        }
+        setResult(ids);
       });
     },
   };
