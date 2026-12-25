@@ -1,8 +1,8 @@
 {
-  "version": "1.4.3",
-  "versionCode": 15,
-  "releasedAt": "2026-12-20",
-  "notes": "إظهار عدّاد الرسائل غير المقروءة (1، 2، 3...) بوضوح مثل واتساب بجانب شارة P2P مع إبراز وقت ونص المحادثة غير المقروءة وعنوان النافذة.",
+  "version": "1.5.0",
+  "versionCode": 16,
+  "releasedAt": "2026-12-25",
+  "notes": "دعم العمل المباشر من هاتف إلى هاتف (وحتى أندرويد ↔ آيفون) على أي واي فاي أو نقطة اتصال بدون الحاجة لكمبيوتر! + إعادة اكتشاف فورية عبر UDP عند الانتقال لشبكة واي فاي جديدة.",
   "apkUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.apk",
   "exeUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.exe",
   "ipaUrl": "https://raw.githubusercontent.com/Adil499/naqil/main/dist/Naqil.ipa",

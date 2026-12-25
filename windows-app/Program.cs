@@ -23,7 +23,7 @@ namespace NaqilDesktop
 {
     internal static class Program
     {
-        public const int AppVersionCode = 15;
+        public const int AppVersionCode = 16;
         private const int DefaultPort = 3000;
         private static int _port = DefaultPort;
         private static string _runtimeDir;
@@ -365,6 +365,7 @@ namespace NaqilDesktop
         private readonly object _roomsLock = new object();
         private readonly Dictionary<string, HashSet<string>> _rooms = new Dictionary<string, HashSet<string>>();
         private TcpListener _listener;
+        private UdpClient _udpDiscovery;
         private volatile bool _running;
 
         public EmbeddedNaqilServer(int port)
@@ -380,15 +381,71 @@ namespace NaqilDesktop
 
             Task.Run(() => AcceptLoop());
             Task.Run(() => HeartbeatLoop());
+            Task.Run(() => UdpDiscoveryLoop());
         }
 
         public void Stop()
         {
             _running = false;
             try { if (_listener != null) _listener.Stop(); } catch { }
+            try { if (_udpDiscovery != null) _udpDiscovery.Close(); } catch { }
             foreach (var kv in _peers)
                 kv.Value.Close();
             _peers.Clear();
+        }
+
+        private void UdpDiscoveryLoop()
+        {
+            int udpPort = _port + 1;
+            try
+            {
+                _udpDiscovery = new UdpClient();
+                _udpDiscovery.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                _udpDiscovery.Client.Bind(new IPEndPoint(IPAddress.Any, udpPort));
+
+                while (_running)
+                {
+                    IPEndPoint remote = new IPEndPoint(IPAddress.Any, 0);
+                    byte[] data = _udpDiscovery.Receive(ref remote);
+                    if (data == null || data.Length == 0) continue;
+                    string text = Encoding.UTF8.GetString(data).Trim();
+                    if (!text.StartsWith("NAQIL_DISCOVER", StringComparison.Ordinal)) continue;
+
+                    string ip = PickBestLanIpForRemote(remote.Address);
+                    if (string.IsNullOrEmpty(ip)) continue;
+
+                    string replyJson = "{\"app\":\"Naqil\",\"hostType\":\"pc\",\"port\":" + _port +
+                                       ",\"ip\":\"" + ip + "\",\"url\":\"http://" + ip + ":" + _port +
+                                       "\",\"appVersionCode\":" + Program.AppVersionCode + "}";
+                    byte[] replyBytes = Encoding.UTF8.GetBytes(replyJson);
+                    _udpDiscovery.Send(replyBytes, replyBytes.Length, remote);
+                }
+            }
+            catch
+            {
+                // Ignore UDP socket shutdown errors
+            }
+        }
+
+        private string PickBestLanIpForRemote(IPAddress remote)
+        {
+            var lans = GetLanAddresses();
+            if (lans.Count == 0) return "";
+            if (remote != null)
+            {
+                string rem = remote.ToString();
+                int dot = rem.LastIndexOf('.');
+                if (dot > 0)
+                {
+                    string prefix = rem.Substring(0, dot + 1);
+                    foreach (var l in lans)
+                    {
+                        if (l.Address.StartsWith(prefix, StringComparison.Ordinal))
+                            return l.Address;
+                    }
+                }
+            }
+            return lans[0].Address;
         }
 
         private async Task AcceptLoop()
@@ -519,7 +576,7 @@ namespace NaqilDesktop
 
             if (reqPath == "/health")
             {
-                string json = "{\"ok\":true,\"service\":\"Naqil\",\"appVersionCode\":" + Program.AppVersionCode + ",\"timestamp\":" + NowMs() + "}";
+                string json = "{\"ok\":true,\"service\":\"Naqil\",\"hostType\":\"pc\",\"appVersionCode\":" + Program.AppVersionCode + ",\"timestamp\":" + NowMs() + "}";
                 SendHttpResponse(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json));
                 return;
             }

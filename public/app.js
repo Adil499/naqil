@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.4.3';
-  const APP_VERSION_CODE = 15;
+  const APP_VERSION = '1.5.0';
+  const APP_VERSION_CODE = 16;
   const UPDATE_MANIFEST_URLS = [
     'https://adil499.github.io/naqil/version.json',
     'https://raw.githubusercontent.com/Adil499/naqil/main/docs/version.json',
@@ -30,6 +30,7 @@
   ]);
 
   const isAndroidApk = Boolean(window.AndroidBridge);
+  const canHostLocally = Boolean(isAndroidApk && typeof window.AndroidBridge.startLocalHost === 'function');
 
   const state = {
     myId: '',
@@ -37,6 +38,12 @@
     serverUrl: '',
     ws: null,
     wsConnected: false,
+    isPhoneHosting: false,
+    phoneHostLanUrl: '',
+    wsConsecutiveFailures: 0,
+    lanScanInFlight: false,
+    autoHostOnScanMiss: false,
+    hostElectionTimer: null,
     room: 'local-lan',
     isLocalRoom: true,
     onlinePeers: new Map(), // peerId -> { deviceId, name, room }
@@ -166,12 +173,14 @@
     lanInterfaceSelect: document.getElementById('lanInterfaceSelect'),
     mobileLanUrlText: document.getElementById('mobileLanUrlText'),
     copyLanUrlBtn: document.getElementById('copyLanUrlBtn'),
+    apkDownloadInModalBtn: document.getElementById('apkDownloadInModalBtn'),
     serverConfigModal: document.getElementById('serverConfigModal'),
     closeServerConfigBtn: document.getElementById('closeServerConfigBtn'),
     serverUrlInput: document.getElementById('serverUrlInput'),
     scanStatusHint: document.getElementById('scanStatusHint'),
     saveServerUrlBtn: document.getElementById('saveServerUrlBtn'),
     autoScanServerBtn: document.getElementById('autoScanServerBtn'),
+    startPhoneHostBtn: document.getElementById('startPhoneHostBtn'),
     toastContainer: document.getElementById('toastContainer'),
   };
 
@@ -442,6 +451,7 @@
 
     ws.onopen = () => {
       state.wsConnected = true;
+      state.wsConsecutiveFailures = 0;
       sendSignal({
         type: 'register',
         deviceId: state.myId,
@@ -461,6 +471,25 @@
 
     ws.onclose = () => {
       state.wsConnected = false;
+      state.wsConsecutiveFailures += 1;
+
+      if (isAndroidApk && !state.lanScanInFlight && !state.isPhoneHosting && state.wsConsecutiveFailures >= 2) {
+        state.wsConsecutiveFailures = 0;
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        updateWsStatus('connecting', 'تغيّرت الشبكة — جاري البحث التلقائي عن مضيف...');
+        startAndroidLanScan({ autoHost: true, silent: true });
+        return;
+      }
+
+      if (state.isPhoneHosting && canHostLocally && state.wsConsecutiveFailures >= 2) {
+        state.wsConsecutiveFailures = 0;
+        startPhoneHostMode({ silent: true });
+        return;
+      }
+
       updateWsStatus('offline', 'انقطع الاتصال بالخادم — جاري المحاولة...');
       scheduleWsReconnect();
     };
@@ -496,7 +525,14 @@
       case 'registered': {
         state.room = msg.room;
         state.isLocalRoom = Boolean(msg.isLocal);
-        const roomLabel = state.isLocalRoom ? 'متصل بشبكة الواي فاي المحلية' : 'متصل عبر الإنترنت (غرفة الشبكة)';
+        let roomLabel;
+        if (state.isPhoneHosting) {
+          roomLabel = 'هاتفك يستضيف الشبكة (جاهز بدون كمبيوتر)';
+          startHostElectionLoop();
+        } else {
+          stopHostElectionLoop();
+          roomLabel = state.isLocalRoom ? 'متصل بشبكة الواي فاي المحلية' : 'متصل عبر الإنترنت (غرفة الشبكة)';
+        }
         updateWsStatus('online', roomLabel);
         break;
       }
@@ -2217,8 +2253,18 @@
   };
 
   function openServerConfigModal() {
-    el.serverUrlInput.value = state.serverUrl || '';
-    el.scanStatusHint.classList.add('hidden');
+    el.serverUrlInput.value = state.isPhoneHosting ? (state.phoneHostLanUrl || '') : (state.serverUrl || '');
+    if (state.isPhoneHosting) {
+      el.scanStatusHint.textContent = state.phoneHostLanUrl
+        ? `هاتفك يعمل حالياً كمضيف للشبكة (${state.phoneHostLanUrl})`
+        : 'هاتفك يعمل حالياً كمضيف للشبكة المحلية (بدون كمبيوتر)';
+      el.scanStatusHint.classList.remove('hidden');
+    } else {
+      el.scanStatusHint.classList.add('hidden');
+    }
+    if (el.startPhoneHostBtn) {
+      el.startPhoneHostBtn.classList.toggle('hidden', !canHostLocally);
+    }
     el.serverConfigModal.classList.remove('hidden');
   }
 
@@ -2226,32 +2272,147 @@
     el.serverConfigModal.classList.add('hidden');
   }
 
-  function startAndroidLanScan() {
+  function stopHostElectionLoop() {
+    if (state.hostElectionTimer) {
+      clearInterval(state.hostElectionTimer);
+      state.hostElectionTimer = null;
+    }
+  }
+
+  function startHostElectionLoop() {
+    stopHostElectionLoop();
+    if (!canHostLocally || !window.AndroidBridge.probeBetterHost) return;
+    state.hostElectionTimer = setInterval(() => {
+      if (!state.isPhoneHosting || state.lanScanInFlight) return;
+      if (state.onlinePeers.size > 0) return;
+      try {
+        window.AndroidBridge.probeBetterHost();
+      } catch {}
+    }, 5000);
+  }
+
+  function stopPhoneHostMode() {
+    stopHostElectionLoop();
+    state.isPhoneHosting = false;
+    state.phoneHostLanUrl = '';
+    if (canHostLocally && window.AndroidBridge.stopLocalHost) {
+      try {
+        window.AndroidBridge.stopLocalHost();
+      } catch {}
+    }
+    if (isAndroidApk && el.openMobileQrBtn) {
+      el.openMobileQrBtn.classList.add('hidden');
+    }
+  }
+
+  function startPhoneHostMode({ silent = false } = {}) {
+    if (!canHostLocally) return false;
+    try {
+      const raw = window.AndroidBridge.startLocalHost();
+      const info = JSON.parse(raw || '{}');
+      if (!info.running) {
+        if (!silent) {
+          showToast('تعذر تشغيل استضافة الشبكة على الهاتف', 'warning');
+        }
+        return false;
+      }
+
+      state.isPhoneHosting = true;
+      state.phoneHostLanUrl = info.lanUrl || '';
+      state.serverUrl = info.localUrl || 'http://127.0.0.1:3000';
+      state.wsConsecutiveFailures = 0;
+
+      if (el.currentServerUrlLabel) {
+        el.currentServerUrlLabel.textContent = state.phoneHostLanUrl
+          ? `هاتفك هو المضيف (${state.phoneHostLanUrl})`
+          : 'هاتفك يستضيف الشبكة المحلية';
+      }
+      if (el.openMobileQrBtn) {
+        el.openMobileQrBtn.classList.remove('hidden');
+      }
+      closeServerConfigModal();
+      connectSignaling(true);
+      if (!silent) {
+        showToast('هاتفك يستضيف الشبكة الآن — افتح ناقل على هاتف صديقك للاتصال الفوري!', 'success', 4500);
+      }
+      return true;
+    } catch (err) {
+      console.warn('Phone host start error:', err);
+      return false;
+    }
+  }
+
+  function startAndroidLanScan({ autoHost = true, silent = false } = {}) {
     if (!isAndroidApk || !window.AndroidBridge.scanLanForServer) return;
-    el.scanStatusHint.textContent = 'جاري البحث التلقائي عن الكمبيوتر في شبكة الواي فاي...';
-    el.scanStatusHint.classList.remove('hidden');
+    if (state.lanScanInFlight) return;
+    state.lanScanInFlight = true;
+    state.autoHostOnScanMiss = Boolean(autoHost);
+
+    if (state.isPhoneHosting) {
+      stopPhoneHostMode();
+    }
+
+    updateWsStatus('connecting', 'جاري البحث عن أجهزة ناقل على الواي فاي...');
+    if (!silent) {
+      el.scanStatusHint.textContent = 'جاري البحث السريع عن كمبيوتر أو هاتف مضيف على الواي فاي...';
+      el.scanStatusHint.classList.remove('hidden');
+    }
     window.AndroidBridge.scanLanForServer();
   }
 
   window.onLanServerFound = function (foundUrl) {
+    state.lanScanInFlight = false;
     if (foundUrl) {
+      stopPhoneHostMode();
       state.serverUrl = normalizeServerUrl(foundUrl);
+      state.wsConsecutiveFailures = 0;
       localStorage.setItem(STORAGE_KEYS.SERVER_URL, state.serverUrl);
       el.serverUrlInput.value = state.serverUrl;
       if (el.currentServerUrlLabel) {
         el.currentServerUrlLabel.textContent = state.serverUrl;
       }
-      el.scanStatusHint.textContent = `تم العثور على الخادم: ${state.serverUrl}`;
+      el.scanStatusHint.textContent = `تم العثور على المضيف: ${state.serverUrl}`;
       el.scanStatusHint.classList.remove('hidden');
       closeServerConfigModal();
-      showToast(`تم الاتصال التلقائي بخادم الشبكة (${state.serverUrl})`, 'success');
+      showToast(`تم الاتصال التلقائي بشبكة ناقل (${state.serverUrl})`, 'success');
       connectSignaling(true);
+    } else if (state.autoHostOnScanMiss && canHostLocally) {
+      startPhoneHostMode({ silent: false });
     } else {
-      el.scanStatusHint.textContent = 'لم يتم العثور على خادم شغال على الواي فاي. شغّل «ناقل» على الكمبيوتر أو أدخل الرابط يدوياً.';
+      el.scanStatusHint.textContent = 'لم يتم العثور على خادم شغال على الواي فاي. يمكنك تشغيل «استضافة الشبكة من هاتفي» أو إدخال الرابط يدوياً.';
       el.scanStatusHint.classList.remove('hidden');
       openServerConfigModal();
     }
   };
+
+  window.onBetterHostFound = function (betterUrl) {
+    if (!betterUrl || !state.isPhoneHosting || state.onlinePeers.size > 0) return;
+    stopPhoneHostMode();
+    state.serverUrl = normalizeServerUrl(betterUrl);
+    state.wsConsecutiveFailures = 0;
+    localStorage.setItem(STORAGE_KEYS.SERVER_URL, state.serverUrl);
+    if (el.currentServerUrlLabel) {
+      el.currentServerUrlLabel.textContent = state.serverUrl;
+    }
+    showToast(`تم الانضمام تلقائياً لمضيف الشبكة (${state.serverUrl})`, 'success');
+    connectSignaling(true);
+  };
+
+  async function quickProbeServerHealth(baseUrl, timeoutMs = 1500) {
+    if (!baseUrl) return false;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${baseUrl}/health`, { cache: 'no-store', signal: ctrl.signal });
+      if (!res.ok) return false;
+      const text = await res.text();
+      return text.includes('Naqil') || text.includes('LocalDrop');
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   window.handleAndroidBack = function () {
     if (!el.imageLightbox.classList.contains('hidden')) {
@@ -2301,6 +2462,9 @@
 
   async function openMobileQrModal() {
     el.mobileAppModal.classList.remove('hidden');
+    if (el.apkDownloadInModalBtn) {
+      el.apkDownloadInModalBtn.classList.toggle('hidden', isAndroidApk);
+    }
     try {
       const res = await fetch('/api/network-info');
       const data = await res.json();
@@ -2705,7 +2869,9 @@
         showToast('يرجى إدخال رابط الخادم (مثال: http://192.168.1.6:3000)', 'warning');
         return;
       }
+      stopPhoneHostMode();
       state.serverUrl = cleaned;
+      state.wsConsecutiveFailures = 0;
       localStorage.setItem(STORAGE_KEYS.SERVER_URL, cleaned);
       if (el.currentServerUrlLabel) {
         el.currentServerUrlLabel.textContent = cleaned;
@@ -2713,7 +2879,16 @@
       closeServerConfigModal();
       connectSignaling(true);
     });
-    el.autoScanServerBtn.addEventListener('click', startAndroidLanScan);
+    el.autoScanServerBtn.addEventListener('click', () => startAndroidLanScan({ autoHost: true, silent: false }));
+    if (el.startPhoneHostBtn) {
+      el.startPhoneHostBtn.addEventListener('click', () => startPhoneHostMode({ silent: false }));
+    }
+
+    window.addEventListener('online', () => {
+      if (isAndroidApk && !state.wsConnected && !state.lanScanInFlight) {
+        startAndroidLanScan({ autoHost: true, silent: true });
+      }
+    });
 
     // PWA Install Prompt
     window.addEventListener('beforeinstallprompt', (e) => {
@@ -2758,17 +2933,26 @@
     if (isAndroidApk) {
       el.openServerConfigBtn.classList.remove('hidden');
       el.openMobileQrBtn.classList.add('hidden');
-      state.serverUrl = normalizeServerUrl(localStorage.getItem(STORAGE_KEYS.SERVER_URL) || '');
+      const savedUrl = normalizeServerUrl(localStorage.getItem(STORAGE_KEYS.SERVER_URL) || '');
+      state.serverUrl = savedUrl;
       if (el.currentServerUrlLabel) {
-        el.currentServerUrlLabel.textContent = state.serverUrl || 'بحث تلقائي على الواي فاي';
-      }
-      if (state.serverUrl) {
-        connectSignaling();
-      } else {
-        updateWsStatus('connecting', 'جاري البحث عن خادم الكمبيوتر على الواي فاي...');
-        startAndroidLanScan();
+        el.currentServerUrlLabel.textContent = savedUrl || 'بحث تلقائي أو استضافة من هاتفك';
       }
       checkPendingAndroidShare();
+
+      if (savedUrl && !savedUrl.includes('127.0.0.1') && !savedUrl.includes('localhost')) {
+        updateWsStatus('connecting', 'جاري التحقق من الشبكة المحلية...');
+        const reachable = await quickProbeServerHealth(savedUrl, 1500);
+        if (reachable) {
+          connectSignaling();
+        } else {
+          updateWsStatus('connecting', 'تغيّرت الشبكة — جاري البحث التلقائي عن مضيف...');
+          startAndroidLanScan({ autoHost: true, silent: true });
+        }
+      } else {
+        updateWsStatus('connecting', 'جاري البحث عن أجهزة ناقل على الواي فاي...');
+        startAndroidLanScan({ autoHost: true, silent: true });
+      }
     } else {
       registerServiceWorker();
       connectSignaling();

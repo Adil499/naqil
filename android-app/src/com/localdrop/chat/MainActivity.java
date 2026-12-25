@@ -45,18 +45,24 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -68,7 +74,8 @@ public class MainActivity extends Activity {
     private static final String APP_HOST = "localhost";
     private static final int APP_PORT = 18923;
     private static final String APP_ORIGIN = "http://" + APP_HOST + ":" + APP_PORT;
-    private static final int SERVER_DISCOVERY_PORT = 3000;
+    private static final int SERVER_DISCOVERY_PORT = EmbeddedSignalingServer.DEFAULT_PORT;
+    private static final int DISCOVERY_UDP_PORT = EmbeddedSignalingServer.DISCOVERY_UDP_PORT;
     private static final int REQ_FILE_CHOOSER = 1001;
     private static final int REQ_AUDIO_PERMISSION = 1002;
 
@@ -91,6 +98,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private ValueCallback<Uri[]> fileChooserCallback;
     private PermissionRequest pendingWebPermission;
+    private volatile EmbeddedSignalingServer embeddedServer;
 
     private final Map<String, SharedItem> sharedFilesMap = new ConcurrentHashMap<>();
     private final List<SharedItem> pendingSharedFiles = Collections.synchronizedList(new ArrayList<>());
@@ -136,6 +144,12 @@ public class MainActivity extends Activity {
                     String reqPath = uri.getPath();
                     if (reqPath != null && reqPath.startsWith("/__shared/")) {
                         return serveSharedFile(reqPath.substring("/__shared/".length()));
+                    }
+                    if ("/api/network-info".equals(reqPath)) {
+                        return serveLocalNetworkInfo();
+                    }
+                    if ("/api/qr".equals(reqPath)) {
+                        return serveLocalQr(uri.getQueryParameter("url"));
                     }
                     return serveLocalAsset(reqPath);
                 }
@@ -454,6 +468,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onDestroy() {
+        stopEmbeddedHostInternal();
+        super.onDestroy();
+    }
+
+    @Override
     public void onBackPressed() {
         if (webView != null) {
             webView.evaluateJavascript(
@@ -527,6 +547,34 @@ public class MainActivity extends Activity {
                     }
                 });
             }, "LanScanner").start();
+        }
+
+        @JavascriptInterface
+        public String startLocalHost() {
+            return startEmbeddedHostJson();
+        }
+
+        @JavascriptInterface
+        public void stopLocalHost() {
+            stopEmbeddedHostInternal();
+        }
+
+        @JavascriptInterface
+        public String getLocalHostInfo() {
+            return buildHostInfoJson();
+        }
+
+        @JavascriptInterface
+        public void probeBetterHost() {
+            new Thread(() -> {
+                String better = findBetterExternalHost();
+                final String jsArg = better != null ? ("'" + better.replace("'", "") + "'") : "''";
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript("window.onBetterHostFound && window.onBetterHostFound(" + jsArg + ")", null);
+                    }
+                });
+            }, "HostElectionProbe").start();
         }
 
         @JavascriptInterface
@@ -665,20 +713,268 @@ public class MainActivity extends Activity {
         return model;
     }
 
+    private WebResourceResponse serveLocalNetworkInfo() {
+        try {
+            JSONArray lanArr = new JSONArray();
+            for (EmbeddedSignalingServer.LanAddress item : EmbeddedSignalingServer.getLanAddresses()) {
+                JSONObject o = new JSONObject();
+                o.put("ifaceName", item.ifaceName);
+                o.put("address", item.address);
+                o.put("url", "http://" + item.address + ":" + SERVER_DISCOVERY_PORT);
+                lanArr.put(o);
+            }
+            JSONObject obj = new JSONObject();
+            obj.put("port", SERVER_DISCOVERY_PORT);
+            obj.put("hostType", "phone");
+            obj.put("localhostUrl", "http://127.0.0.1:" + SERVER_DISCOVERY_PORT);
+            obj.put("lanUrls", lanArr);
+            byte[] bytes = obj.toString().getBytes(StandardCharsets.UTF_8);
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "no-store");
+            headers.put("Access-Control-Allow-Origin", "*");
+            return new WebResourceResponse("application/json", "UTF-8", 200, "OK", headers, new ByteArrayInputStream(bytes));
+        } catch (Exception e) {
+            return new WebResourceResponse("application/json", "UTF-8", 200, "OK",
+                    Collections.emptyMap(), new ByteArrayInputStream("{\"lanUrls\":[]}".getBytes(StandardCharsets.UTF_8)));
+        }
+    }
+
+    private WebResourceResponse serveLocalQr(String targetUrl) {
+        try {
+            if (targetUrl == null || !targetUrl.matches("(?i)^https?://\\S{3,240}$")) {
+                return new WebResourceResponse("text/plain", "UTF-8", 400, "Bad Request",
+                        Collections.emptyMap(), new ByteArrayInputStream("Invalid URL".getBytes(StandardCharsets.UTF_8)));
+            }
+            String svg = QrEncoder.toSvg(targetUrl, 240, 2);
+            byte[] bytes = svg.getBytes(StandardCharsets.UTF_8);
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "no-store");
+            headers.put("Access-Control-Allow-Origin", "*");
+            return new WebResourceResponse("image/svg+xml", "UTF-8", 200, "OK", headers, new ByteArrayInputStream(bytes));
+        } catch (Exception e) {
+            return new WebResourceResponse("text/plain", "UTF-8", 500, "Error",
+                    Collections.emptyMap(), new ByteArrayInputStream("QR error".getBytes(StandardCharsets.UTF_8)));
+        }
+    }
+
+    private synchronized String startEmbeddedHostJson() {
+        try {
+            if (embeddedServer == null || !embeddedServer.isRunning()) {
+                EmbeddedSignalingServer srv = new EmbeddedSignalingServer(
+                        this,
+                        resolveAndroidDeviceName(),
+                        SERVER_DISCOVERY_PORT
+                );
+                if (srv.start()) {
+                    embeddedServer = srv;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return buildHostInfoJson();
+    }
+
+    private synchronized void stopEmbeddedHostInternal() {
+        EmbeddedSignalingServer srv = embeddedServer;
+        embeddedServer = null;
+        if (srv != null) {
+            srv.stop();
+        }
+    }
+
+    private String buildHostInfoJson() {
+        try {
+            EmbeddedSignalingServer srv = embeddedServer;
+            boolean active = srv != null && srv.isRunning();
+            JSONObject obj = new JSONObject();
+            obj.put("running", active);
+            obj.put("port", SERVER_DISCOVERY_PORT);
+            obj.put("localUrl", "http://127.0.0.1:" + SERVER_DISCOVERY_PORT);
+            obj.put("lanIp", active ? srv.getPrimaryLanIp() : "");
+            obj.put("lanUrl", active ? srv.getPrimaryLanUrl() : "");
+            obj.put("peers", active ? srv.getConnectedPeerCount() : 0);
+            return obj.toString();
+        } catch (Exception e) {
+            return "{\"running\":false}";
+        }
+    }
+
+    private static final class DiscoveredHost {
+        final String url;
+        final String ip;
+        final String hostType; // "pc" or "phone"
+
+        DiscoveredHost(String url, String ip, String hostType) {
+            this.url = url;
+            this.ip = ip;
+            this.hostType = hostType;
+        }
+    }
+
+    private Set<String> getOwnLanIps() {
+        Set<String> own = new HashSet<>();
+        for (EmbeddedSignalingServer.LanAddress item : EmbeddedSignalingServer.getLanAddresses()) {
+            own.add(item.address);
+        }
+        return own;
+    }
+
+    private List<InetAddress> getBroadcastTargets() {
+        List<InetAddress> targets = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        try {
+            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+            if (ifaces != null) {
+                for (NetworkInterface iface : Collections.list(ifaces)) {
+                    if (!iface.isUp() || iface.isLoopback()) continue;
+                    for (InterfaceAddress ia : iface.getInterfaceAddresses()) {
+                        InetAddress addr = ia.getAddress();
+                        if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress()) continue;
+                        InetAddress bcast = ia.getBroadcast();
+                        if (bcast != null && seen.add(bcast.getHostAddress())) {
+                            targets.add(bcast);
+                        }
+                    }
+                }
+            }
+            InetAddress global = InetAddress.getByName("255.255.255.255");
+            if (seen.add(global.getHostAddress())) {
+                targets.add(global);
+            }
+        } catch (Exception ignored) {
+        }
+        return targets;
+    }
+
+    private List<DiscoveredHost> discoverViaUdp(int listenMs) {
+        List<DiscoveredHost> results = new ArrayList<>();
+        Set<String> seenUrls = new HashSet<>();
+        Set<String> ownIps = getOwnLanIps();
+        DatagramSocket sock = null;
+        try {
+            sock = new DatagramSocket();
+            sock.setBroadcast(true);
+            sock.setSoTimeout(220);
+
+            byte[] probe = EmbeddedSignalingServer.DISCOVER_MAGIC.getBytes(StandardCharsets.UTF_8);
+            List<InetAddress> targets = getBroadcastTargets();
+            for (InetAddress target : targets) {
+                try {
+                    sock.send(new DatagramPacket(probe, probe.length, target, DISCOVERY_UDP_PORT));
+                } catch (Exception ignored) {
+                }
+            }
+
+            long start = System.currentTimeMillis();
+            boolean resent = false;
+            byte[] buf = new byte[1024];
+            while (System.currentTimeMillis() - start < listenMs) {
+                if (!resent && System.currentTimeMillis() - start >= 240) {
+                    resent = true;
+                    for (InetAddress target : targets) {
+                        try {
+                            sock.send(new DatagramPacket(probe, probe.length, target, DISCOVERY_UDP_PORT));
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                try {
+                    DatagramPacket pkt = new DatagramPacket(buf, buf.length);
+                    sock.receive(pkt);
+                    String raw = new String(pkt.getData(), pkt.getOffset(), pkt.getLength(), StandardCharsets.UTF_8).trim();
+                    if (!raw.startsWith("{")) continue;
+                    JSONObject obj = new JSONObject(raw);
+                    if (!"Naqil".equalsIgnoreCase(obj.optString("app", ""))) continue;
+
+                    String ip = obj.optString("ip", "").trim();
+                    if (ip.isEmpty() && pkt.getAddress() != null) {
+                        ip = pkt.getAddress().getHostAddress();
+                    }
+                    if (ip == null || ip.isEmpty() || ownIps.contains(ip)) continue;
+
+                    int p = obj.optInt("port", SERVER_DISCOVERY_PORT);
+                    String url = obj.optString("url", "http://" + ip + ":" + p).trim();
+                    String hostType = obj.optString("hostType", "pc").trim().toLowerCase();
+                    if (seenUrls.add(url)) {
+                        results.add(new DiscoveredHost(url, ip, hostType));
+                    }
+                } catch (SocketTimeoutException ignored) {
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (sock != null) sock.close();
+        }
+        return results;
+    }
+
+    private DiscoveredHost pickPreferredHost(List<DiscoveredHost> hosts) {
+        if (hosts == null || hosts.isEmpty()) return null;
+        DiscoveredHost bestPc = null;
+        DiscoveredHost bestPhone = null;
+        for (DiscoveredHost h : hosts) {
+            if ("pc".equals(h.hostType)) {
+                if (bestPc == null || h.ip.compareTo(bestPc.ip) < 0) bestPc = h;
+            } else {
+                if (bestPhone == null || h.ip.compareTo(bestPhone.ip) < 0) bestPhone = h;
+            }
+        }
+        return bestPc != null ? bestPc : bestPhone;
+    }
+
+    private String findBetterExternalHost() {
+        EmbeddedSignalingServer srv = embeddedServer;
+        if (srv == null || !srv.isRunning()) return null;
+        // Do not abandon active peers if someone already joined us!
+        if (srv.getConnectedPeerCount() > 1) return null;
+
+        String myIp = srv.getPrimaryLanIp();
+        List<DiscoveredHost> found = discoverViaUdp(520);
+        DiscoveredHost best = pickPreferredHost(found);
+        if (best == null) return null;
+
+        // PC always wins over a phone host
+        if ("pc".equals(best.hostType)) {
+            return best.url;
+        }
+        // Among two phone hosts, deterministically the lexicographically smaller IP wins
+        if (!myIp.isEmpty() && best.ip.compareTo(myIp) < 0) {
+            return best.url;
+        }
+        return null;
+    }
+
     private String discoverLanServer() {
+        // 1. Ultra-fast UDP LAN Discovery (< 100ms when UDP broadcast is permitted)
+        DiscoveredHost udpBest = pickPreferredHost(discoverViaUdp(750));
+        if (udpBest != null) {
+            return udpBest.url;
+        }
+
+        // 2. Fallback: parallel HTTP /health subnet scan (for routers that block UDP broadcast)
         List<String> subnets = getLocalSubnets();
         if (subnets.isEmpty()) return null;
+        Set<String> ownIps = getOwnLanIps();
 
-        AtomicReference<String> foundUrl = new AtomicReference<>(null);
-        ExecutorService pool = Executors.newFixedThreadPool(48);
+        AtomicReference<DiscoveredHost> foundPc = new AtomicReference<>(null);
+        AtomicReference<DiscoveredHost> foundPhone = new AtomicReference<>(null);
+        ExecutorService pool = Executors.newFixedThreadPool(64);
 
         for (String prefix : subnets) {
             for (int host = 1; host <= 254; host++) {
                 final String ip = prefix + host;
+                if (ownIps.contains(ip)) continue;
                 pool.execute(() -> {
-                    if (foundUrl.get() != null) return;
-                    if (probeHealth(ip, SERVER_DISCOVERY_PORT)) {
-                        foundUrl.compareAndSet(null, "http://" + ip + ":" + SERVER_DISCOVERY_PORT);
+                    if (foundPc.get() != null) return;
+                    String hostType = probeHealthHostType(ip, SERVER_DISCOVERY_PORT);
+                    if (hostType != null) {
+                        DiscoveredHost h = new DiscoveredHost("http://" + ip + ":" + SERVER_DISCOVERY_PORT, ip, hostType);
+                        if ("pc".equals(hostType)) {
+                            foundPc.compareAndSet(null, h);
+                        } else {
+                            foundPhone.compareAndSet(null, h);
+                        }
                     }
                 });
             }
@@ -686,46 +982,36 @@ public class MainActivity extends Activity {
 
         pool.shutdown();
         try {
-            pool.awaitTermination(4500, TimeUnit.MILLISECONDS);
+            pool.awaitTermination(3800, TimeUnit.MILLISECONDS);
         } catch (InterruptedException ignored) {
         }
         pool.shutdownNow();
-        return foundUrl.get();
+
+        if (foundPc.get() != null) return foundPc.get().url;
+        if (foundPhone.get() != null) return foundPhone.get().url;
+        return null;
     }
 
     private List<String> getLocalSubnets() {
         List<String> prefixes = new ArrayList<>();
-        try {
-            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
-            if (ifaces == null) return prefixes;
-            for (NetworkInterface iface : Collections.list(ifaces)) {
-                if (!iface.isUp() || iface.isLoopback()) continue;
-                for (InetAddress addr : Collections.list(iface.getInetAddresses())) {
-                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
-                        String host = addr.getHostAddress();
-                        if (host != null && (host.startsWith("192.168.") || host.startsWith("10.") || host.startsWith("172."))) {
-                            int lastDot = host.lastIndexOf('.');
-                            if (lastDot > 0) {
-                                String prefix = host.substring(0, lastDot + 1);
-                                if (!prefixes.contains(prefix)) {
-                                    prefixes.add(prefix);
-                                }
-                            }
-                        }
-                    }
+        for (EmbeddedSignalingServer.LanAddress item : EmbeddedSignalingServer.getLanAddresses()) {
+            int lastDot = item.address.lastIndexOf('.');
+            if (lastDot > 0) {
+                String prefix = item.address.substring(0, lastDot + 1);
+                if (!prefixes.contains(prefix)) {
+                    prefixes.add(prefix);
                 }
             }
-        } catch (Exception ignored) {
         }
         return prefixes;
     }
 
-    private boolean probeHealth(String ip, int port) {
+    private String probeHealthHostType(String ip, int port) {
         HttpURLConnection conn = null;
         try {
             URL url = new URL("http://" + ip + ":" + port + "/health");
             conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(320);
+            conn.setConnectTimeout(300);
             conn.setReadTimeout(350);
             conn.setRequestMethod("GET");
             if (conn.getResponseCode() == 200) {
@@ -733,13 +1019,15 @@ public class MainActivity extends Activity {
                         new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)
                 )) {
                     String body = br.readLine();
-                    return body != null && (body.contains("Naqil") || body.contains("LocalDrop"));
+                    if (body != null && (body.contains("Naqil") || body.contains("LocalDrop"))) {
+                        return body.contains("\"phone\"") ? "phone" : "pc";
+                    }
                 }
             }
         } catch (Exception ignored) {
         } finally {
             if (conn != null) conn.disconnect();
         }
-        return false;
+        return null;
     }
 }

@@ -1,3 +1,4 @@
+const dgram = require('dgram');
 const http = require('http');
 const os = require('os');
 const path = require('path');
@@ -6,13 +7,14 @@ const QRCode = require('qrcode');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const PORT = Number(process.env.PORT) || 3000;
+const DISCOVERY_UDP_PORT = PORT + 1;
 const app = express();
 
 app.set('trust proxy', true);
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, service: 'Naqil', timestamp: Date.now() });
+  res.json({ ok: true, service: 'Naqil', hostType: 'pc', appVersionCode: 16, timestamp: Date.now() });
 });
 
 app.get('/api/device-info', (_req, res) => {
@@ -325,7 +327,40 @@ function getLocalLanAddresses() {
   return addresses;
 }
 
+function startUdpDiscoveryResponder() {
+  try {
+    const udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    udp.on('error', () => {
+      try { udp.close(); } catch {}
+    });
+    udp.on('message', (msg, rinfo) => {
+      const text = msg.toString('utf8').trim();
+      if (!text.startsWith('NAQIL_DISCOVER')) return;
+      const lans = getLocalLanAddresses();
+      if (lans.length === 0) return;
+
+      const remoteDot = String(rinfo.address || '').lastIndexOf('.');
+      const remotePrefix = remoteDot > 0 ? rinfo.address.slice(0, remoteDot + 1) : '';
+      const matched = (remotePrefix && lans.find((l) => l.address.startsWith(remotePrefix))) || lans[0];
+
+      const reply = JSON.stringify({
+        app: 'Naqil',
+        hostType: 'pc',
+        port: PORT,
+        ip: matched.address,
+        url: `http://${matched.address}:${PORT}`,
+        appVersionCode: 16,
+      });
+      udp.send(Buffer.from(reply, 'utf8'), rinfo.port, rinfo.address);
+    });
+    udp.bind(DISCOVERY_UDP_PORT);
+  } catch {
+    // Ignore UDP bind errors
+  }
+}
+
 server.listen(PORT, '0.0.0.0', () => {
+  startUdpDiscoveryResponder();
   const lanAddresses = getLocalLanAddresses();
   console.log('\n==================================================');
   console.log('  Naqil (ناقل) Signaling Server Running');

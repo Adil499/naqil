@@ -225,8 +225,8 @@
                 </svg>
               </div>
               <div class="settings-row-text">
-                <strong>خادم الشبكة المحلية (الكمبيوتر)</strong>
-                <span id="currentServerUrlLabel">بحث تلقائي على الواي فاي</span>
+                <strong>وضع الشبكة المحلية (مضيف / عميل)</strong>
+                <span id="currentServerUrlLabel">بحث تلقائي أو استضافة من هاتفك</span>
               </div>
               <svg class="row-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="15 18 9 12 15 6"></polyline>
@@ -557,7 +557,7 @@
         <button id="copyLanUrlBtn" type="button" class="btn-mini">نسخ الرابط</button>
       </div>
 
-      <a href="/download/Naqil.apk" download="Naqil.apk" class="btn-primary apk-download-btn">
+      <a id="apkDownloadInModalBtn" href="/download/Naqil.apk" download="Naqil.apk" class="btn-primary apk-download-btn">
         تحميل تطبيق الأندرويد المباشر (Naqil.apk)
       </a>
 
@@ -586,7 +586,7 @@
           </svg>
         </button>
       </div>
-      <p class="modal-desc">أدخل رابط «ناقل» الظاهر على الكمبيوتر أو اضغط «بحث تلقائي» لاكتشاف الكمبيوتر على الواي فاي:</p>
+      <p class="modal-desc">يتصل ناقل تلقائياً بالكمبيوتر أو بهاتف صديقك على نفس الواي فاي. إذا لم يوجد كمبيوتر، يمكنك تشغيل هاتفك كمضيف محلي فوراً:</p>
       <input
         id="serverUrlInput"
         type="url"
@@ -595,11 +595,14 @@
         dir="ltr"
         autocomplete="off"
       />
-      <div id="scanStatusHint" class="scan-status-hint hidden">جاري البحث عن الكمبيوتر في شبكة الواي فاي...</div>
+      <div id="scanStatusHint" class="scan-status-hint hidden">جاري البحث عن أجهزة ناقل في شبكة الواي فاي...</div>
       <div class="modal-actions">
         <button id="saveServerUrlBtn" type="button" class="btn-primary">حفظ واتصال</button>
         <button id="autoScanServerBtn" type="button" class="btn-secondary">بحث تلقائي</button>
       </div>
+      <button id="startPhoneHostBtn" type="button" class="btn-secondary full-width hidden" style="margin-top:8px;">
+        استضافة الشبكة من هاتفي (هاتف ↔ هاتف بدون كمبيوتر)
+      </button>
     </div>
   </div>
 
